@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-10
+
 ### Fixed
 - Hardened signed-in viewer detection across `x-web` Relay and legacy React/Redux pages by supporting `viewer_v2` payloads, React-Redux context stores, broader DOM anchors, viewer profile upgrades, deduplicated hydration polling, and an 8-second hydration grace window to prevent false `AUTH_EXPIRED` halts.
 - Prevented empty `0 synced` capture completions caused by empty SSR/Relay placeholder instructions, throttled background-tab hydration timeouts, or non-Bookmarks `/i/history/*` sub-tabs (`/i/history/likes`, `/i/history/videos`, `/i/history/articles`).

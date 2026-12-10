@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-10
+
 ### Fixed
 - Updated Docker build (`Dockerfile`) to pass `--allow-scripts=pnpm` when installing `pnpm@12.8.1` (compatible with npm v12's default install-script blocking across `amd64` and `arm64`) and kept `pnpm-lock.yaml` in sync with `@pnpm/exe@12.8.1`.
 - Updated Sync modal and documentation links to point to `https://x.com/i/bookmarks` (which works for all X accounts and redirects automatically to `/i/history` where rolled out), and added a troubleshooting notice when a sync completes with 0 captured bookmarks.
