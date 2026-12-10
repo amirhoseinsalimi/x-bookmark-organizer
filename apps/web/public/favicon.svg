@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="xbm-ribbon-grad" x1="16" y1="10" x2="48" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38B2FF" />
+      <stop offset="50%" stop-color="#1D9BF0" />
+      <stop offset="100%" stop-color="#0D74C6" />
+    </linearGradient>
+    <linearGradient id="xbm-tab-grad" x1="16" y1="2" x2="48" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14679E" />
+      <stop offset="100%" stop-color="#0B4A75" />
+    </linearGradient>
+  </defs>
+  <!-- Stacked rear organizer tab -->
+  <rect x="14" y="2" width="36" height="14" rx="5" fill="url(#xbm-tab-grad)" />
+  <!-- Main full-height electric-blue bookmark ribbon -->
+  <path
+    d="M14 9 H50 A6 6 0 0 1 56 15 V60.5 C56 61.8 54.5 62.6 53.4 61.9 L32 49.4 L10.6 61.9 C9.5 62.6 8 61.8 8 60.5 V15 A6 6 0 0 1 14 9 Z"
+    fill="url(#xbm-ribbon-grad)"
+  />
+  <!-- Subtle top highlight lip -->
+  <path
+    d="M14 9.75 H50 A5.25 5.25 0 0 1 55.25 15 V15.75 A5.25 5.25 0 0 0 50 10.5 H14 A5.25 5.25 0 0 0 8.75 15.75 V15 A5.25 5.25 0 0 1 14 9.75 Z"
+    fill="#FFFFFF"
+    fill-opacity="0.28"
+  />
+  <!-- Bold crisp geometric X emblem (high legibility even at 16x16) -->
+  <path
+    d="M17.2 18 H24.4 L32.2 28.4 L40.6 18 H46.2 L35.2 31.3 L47.2 46 H40.0 L31.6 35.1 L22.4 46 H16.8 L28.4 32.1 Z"
+    fill="#FFFFFF"
+  />
+</svg>

@@ -1,0 +1,36 @@
+# Dependencies & package manager artifacts
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+dist-server/
+build/
+coverage/
+*.tsbuildinfo
+
+# Environment & credentials (never commit secrets or session data)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Private bookmark exports & local data backups
+exports/
+xbm-backup-*.json
+*.backup.json
+*bookmarks*.json
+*PRIVATE*.json
+*.jsonl
+# Allow synthetic secret-free test fixtures
+!tests/fixtures/*.json
+
+# Editor & OS artifacts
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.log

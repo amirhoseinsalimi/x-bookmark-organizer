@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>X Bookmark Organizer Bridge</title>
+    <link rel="stylesheet" href="./x-design-tokens.css" />
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <main class="popup-root">
+      <header class="popup-header">
+        <div class="brand">
+          <img
+            src="../icons/icon-48.png"
+            width="28"
+            height="28"
+            alt=""
+            class="brand-mark"
+            aria-hidden="true"
+          />
+          <div class="brand-text">
+            <h1>X Bookmark Organizer</h1>
+            <span class="brand-sub">Browser Bridge</span>
+          </div>
+        </div>
+        <span id="ext-version" class="version-pill" aria-label="Extension version"></span>
+      </header>
+
+      <section class="xbm-card" aria-labelledby="pairing-heading">
+        <div class="card-head">
+          <h2 id="pairing-heading">Pairing Token</h2>
+          <span class="origin-pill">127.0.0.1:6101</span>
+        </div>
+        <p class="hint">
+          Copy this token and paste it into http://127.0.0.1:6101 to connect the app.
+        </p>
+        <code id="pairing-token" class="token-box">Loading…</code>
+        <div class="btn-row">
+          <button id="btn-copy-token" type="button" class="xbm-btn xbm-btn-primary">
+            Copy Token
+          </button>
+          <button id="btn-rotate-token" type="button" class="xbm-btn xbm-btn-secondary">
+            Reset &amp; Disconnect
+          </button>
+        </div>
+      </section>
+
+      <section
+        id="proposal-section"
+        class="xbm-card xbm-card-danger"
+        aria-labelledby="proposal-heading"
+        hidden
+      >
+        <div class="card-head">
+          <h2 id="proposal-heading" class="danger-title">Confirm Removal on X</h2>
+          <span class="xbm-badge xbm-badge-danger">Action required</span>
+        </div>
+        <p id="proposal-summary" class="status-line"></p>
+        <p class="hint">
+          Removes these posts from your X Bookmarks. The original posts are not deleted.
+        </p>
+        <ul id="proposal-previews" class="preview-list"></ul>
+        <div class="btn-row">
+          <button id="btn-reject-proposal" type="button" class="xbm-btn xbm-btn-secondary">
+            Cancel
+          </button>
+          <button id="btn-confirm-proposal" type="button" class="xbm-btn xbm-btn-danger">
+            Confirm &amp; Remove
+          </button>
+        </div>
+      </section>
+
+      <p id="feedback-msg" role="status" aria-live="polite" class="feedback"></p>
+    </main>
+    <script type="module" src="./popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,22 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web
+    image: x-bookmark-organizer-web:local
+    ports:
+      # Strictly bind to host loopback to preserve SRS IF-001 / NFR-SEC-004.
+      # Open http://127.0.0.1:6101 (not localhost) in your browser.
+      - "127.0.0.1:6101:6101"
+    environment:
+      NODE_ENV: production
+      BIND_HOST: 0.0.0.0
+      PORT: "6101"
+    read_only: true
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

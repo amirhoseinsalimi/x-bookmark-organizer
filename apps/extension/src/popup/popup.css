@@ -1,0 +1,193 @@
+/* Extension popup layout & specifics layered on top of shared x-design-tokens.css */
+
+:root {
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 380px;
+  background-color: var(--x-bg);
+  color: var(--x-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.popup-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--x-border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+h1 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  color: var(--x-text);
+}
+
+.brand-sub {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--x-muted);
+}
+
+.version-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--x-muted);
+  background-color: var(--x-surface);
+  border: 1px solid var(--x-border);
+  border-radius: 9999px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+}
+
+.version-pill:empty {
+  display: none;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+h2 {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--x-text);
+}
+
+.danger-title {
+  color: var(--x-danger);
+}
+
+.origin-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--x-muted);
+  background-color: var(--x-bg);
+  border: 1px solid var(--x-border);
+  border-radius: 9999px;
+  padding: 2px 8px;
+}
+
+.status-line {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--x-text);
+}
+
+.hint {
+  margin: 0 0 10px;
+  font-size: 0.73rem;
+  line-height: 1.45;
+  color: var(--x-muted);
+}
+
+.token-box {
+  display: block;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--x-border-strong);
+  background-color: var(--x-input-bg);
+  color: var(--x-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  word-break: break-all;
+  user-select: all;
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-row .xbm-btn {
+  flex: 1 1 auto;
+}
+
+[hidden],
+.xbm-btn[hidden] {
+  display: none !important;
+}
+
+.preview-list {
+  margin: 0 0 12px;
+  padding: 8px 10px 8px 24px;
+  border-radius: 12px;
+  border: 1px solid var(--x-border);
+  background-color: var(--x-bg);
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--x-secondary);
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.preview-list li + li {
+  margin-top: 4px;
+}
+
+.feedback {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--x-accent) 35%, transparent);
+  background-color: var(--x-accent-soft);
+  color: var(--x-accent-text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.feedback:empty {
+  display: none;
+}

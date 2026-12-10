@@ -1,0 +1,42 @@
+{
+  "name": "x-bookmark-organizer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @xbm/web dev",
+    "preview": "pnpm --filter @xbm/web preview",
+    "build:web": "pnpm --filter @xbm/web build",
+    "build:server": "pnpm --filter @xbm/web build:server",
+    "build:ext": "pnpm --filter @xbm/extension build",
+    "build": "pnpm build:web && pnpm build:server && pnpm build:ext",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "release": "node scripts/release.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.35.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/node": "^22.18.0",
+    "axe-core": "^4.10.3",
+    "eslint": "^9.35.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "fake-indexeddb": "^6.2.4",
+    "globals": "^16.4.0",
+    "jsdom": "^27.0.0",
+    "msw": "^2.11.3",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.44.0",
+    "vitest": "^4.0.0"
+  }
+}

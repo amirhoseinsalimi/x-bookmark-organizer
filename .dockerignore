@@ -1,0 +1,34 @@
+# Version control & editor metadata
+.git
+.gitignore
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+
+# Dependencies & local build artifacts
+node_modules
+**/node_modules
+.pnpm-store
+**/dist
+**/dist-server
+build
+coverage
+*.tsbuildinfo
+*.log
+
+# Tests & docs (not required for runtime/build image)
+tests
+docs
+
+# Environment, secrets & private bookmark exports
+.env
+.env.*
+*.pem
+*.key
+exports
+xbm-backup-*.json
+*.backup.json
+*bookmarks*.json
+*PRIVATE*.json
+*.jsonl

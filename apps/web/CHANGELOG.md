@@ -1,0 +1,19 @@
+# Changelog — X Bookmark Organizer (Web App)
+
+All notable changes to the **X Bookmark Organizer** web app (`@xbm/web`) are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-10
+
+### Added
+- Local-first web app bound strictly to `http://127.0.0.1:6101` with hardened Docker deployment (`Dockerfile` and `compose.yaml`).
+- Instant search (`/` or `Ctrl+K`) with exact `"phrase"` matching, author name/`@username` filters, date-range picker, media/link/untagged filters, tag pills, and sorting.
+- Custom tags with a 14-color WCAG 2.2 AA palette, searchable **Assign tags** dropdown with quick create-and-assign, and batch tagging with one-click Undo.
+- Staged bookmark cleanup workflow to review and remove bookmarks directly from X in waves of up to 25 (with optional local deletion of verified removed items).
+- Portable JSON backup export and Merge/Replace import with account-mismatch handling and stale-backup reminders.
+- Live loading indicators in the Sync modal, Backup modal, and main screen banner while syncing or importing bookmarks.
+- Privacy Mode (click-to-load remote media and profile images) and Auto/Light/Dark themes.
+- Visible app and connected extension version numbers in the sidebar and Sync & Extension modal.

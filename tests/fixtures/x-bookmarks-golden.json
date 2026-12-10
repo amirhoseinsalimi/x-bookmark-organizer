@@ -1,0 +1,224 @@
+{
+  "data": {
+    "bookmark_timeline_v2": {
+      "timeline": {
+        "instructions": [
+          {
+            "type": "TimelineAddEntries",
+            "entries": [
+              {
+                "entryId": "tweet-1900000000000000001",
+                "sortIndex": "1900000000000000001",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1900000000000000001",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "rest_id": "1001",
+                              "legacy": {
+                                "name": "Alice Dev",
+                                "screen_name": "alice_dev"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "Building accessible React apps with WCAG 2.2 AA https://t.co/abc",
+                          "created_at": "Wed Oct 15 10:30:00 +0000 2025",
+                          "entities": {
+                            "urls": [
+                              {
+                                "url": "https://t.co/abc",
+                                "expanded_url": "https://www.w3.org/TR/WCAG22/",
+                                "display_url": "w3.org/TR/WCAG22/"
+                              },
+                              {
+                                "url": "https://t.co/bad",
+                                "expanded_url": "javascript:alert(1)",
+                                "display_url": "bad-link"
+                              }
+                            ]
+                          },
+                          "extended_entities": {
+                            "media": [
+                              {
+                                "type": "photo",
+                                "media_url_https": "https://pbs.twimg.com/media/sample1.jpg",
+                                "ext_alt_text": "Diagram of accessibility tree",
+                                "original_info": { "width": 1200, "height": 675 }
+                              },
+                              {
+                                "type": "photo",
+                                "media_url_https": "https://evil.example.com/tracker.png"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1900000000000000002",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "TweetWithVisibilityResults",
+                        "tweet": {
+                          "__typename": "Tweet",
+                          "rest_id": "1900000000000000002",
+                          "core": {
+                            "user_results": {
+                              "result": {
+                                "rest_id": "1002",
+                                "legacy": {
+                                  "name": "Bob Systems",
+                                  "screen_name": "bob_sys"
+                                }
+                              }
+                            }
+                          },
+                          "note_tweet": {
+                            "note_tweet_results": {
+                              "result": {
+                                "text": "Full long-form note_tweet text exceeding 280 characters for deep systems architecture notes."
+                              }
+                            }
+                          },
+                          "legacy": {
+                            "full_text": "Truncated preview...",
+                            "created_at": "Thu Oct 16 14:00:00 +0000 2025",
+                            "extended_entities": {
+                              "media": [
+                                {
+                                  "type": "video",
+                                  "media_url_https": "https://pbs.twimg.com/ext_tw_video_thumb/2/img/poster.jpg",
+                                  "video_info": {
+                                    "variants": [
+                                      {
+                                        "bitrate": 832000,
+                                        "content_type": "video/mp4",
+                                        "url": "https://video.twimg.com/ext_tw_video/2/pu/vid/720p.mp4"
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "quoted_status_result": {
+                            "result": {
+                              "__typename": "Tweet",
+                              "rest_id": "1800000000000000099",
+                              "core": {
+                                "user_results": {
+                                  "result": {
+                                    "rest_id": "1099",
+                                    "legacy": {
+                                      "name": "Carol Quoted",
+                                      "screen_name": "carol_q"
+                                    }
+                                  }
+                                }
+                              },
+                              "legacy": {
+                                "full_text": "Original quoted insight about design systems.",
+                                "created_at": "Mon Oct 01 08:00:00 +0000 2025"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1900000000000000003",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "TweetTombstone",
+                        "tombstone": { "text": { "text": "This Post was deleted by the Post author." } }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-1900000000000000004",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "1900000000000000004",
+                        "core": {
+                          "user_results": {
+                            "result": {
+                              "rest_id": "1004",
+                              "legacy": {
+                                "name": "Dana Reposter",
+                                "screen_name": "dana_rt"
+                              }
+                            }
+                          }
+                        },
+                        "legacy": {
+                          "full_text": "RT @eve_orig: Original research thread on IndexedDB.",
+                          "created_at": "Fri Oct 17 09:00:00 +0000 2025",
+                          "retweeted_status_result": {
+                            "result": {
+                              "__typename": "Tweet",
+                              "rest_id": "1850000000000000004",
+                              "core": {
+                                "user_results": {
+                                  "result": {
+                                    "rest_id": "1005",
+                                    "legacy": {
+                                      "name": "Eve Author",
+                                      "screen_name": "eve_orig"
+                                    }
+                                  }
+                                }
+                              },
+                              "legacy": {
+                                "full_text": "Original research thread on IndexedDB.",
+                                "created_at": "Fri Oct 17 08:00:00 +0000 2025",
+                                "quoted_status_id_str": "1799999999999999999"
+                              },
+                              "quoted_status_result": {
+                                "result": {
+                                  "__typename": "TweetTombstone",
+                                  "tombstone": { "text": { "text": "This Post is from a suspended account." } }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "cursor-bottom-999",
+                "content": {
+                  "cursorType": "Bottom",
+                  "value": "CURSOR_NEXT_PAGE_TOKEN"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

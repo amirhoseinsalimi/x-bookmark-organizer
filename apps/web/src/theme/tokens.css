@@ -1,0 +1,335 @@
+@import "tailwindcss";
+@import "../../../../packages/shared/src/theme/x-design-tokens.css";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --font-sans: "Inter Variable", "Vazirmatn Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* ==========================================================================
+   X Bookmark Organizer — Web SPA Base, BiDi, Tag Palette & Calendar Styles
+   Shared --x-* tokens live in packages/shared/src/theme/x-design-tokens.css
+   ========================================================================== */
+
+@layer base {
+  html {
+    scroll-padding-top: 108px;
+    scroll-padding-bottom: 48px;
+    background-color: var(--x-bg);
+    color: var(--x-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--x-bg);
+    color: var(--x-text);
+    overflow-x: clip;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--x-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Automatic per-paragraph RTL/LTR alignment matching X's BiDi behavior */
+.xbm-bidi {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+/* Curated 14-token WCAG 2.2 AA tag palette (Light & Dark) — matches packages/shared/src/domain/tags.ts */
+.xbm-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--xbm-tag-border);
+  background-color: var(--xbm-tag-surface);
+  color: var(--xbm-tag-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.xbm-tag-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--x-border-strong);
+  background-color: var(--x-surface);
+  color: var(--x-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.xbm-tag-filter-pill:hover:not(:disabled) {
+  border-color: var(--xbm-tag-border);
+  color: var(--x-text);
+}
+
+.xbm-tag-filter-pill[data-active='true'] {
+  background-color: var(--xbm-tag-surface);
+  color: var(--xbm-tag-text);
+  border-color: var(--xbm-tag-border);
+}
+
+.xbm-tag-filter-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.xbm-tag-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: var(--xbm-tag-border);
+  flex-shrink: 0;
+}
+
+[data-tag-color='slate'] { --xbm-tag-surface: #F1F5F9; --xbm-tag-text: #1E293B; --xbm-tag-border: #64748B; }
+[data-tag-color='red'] { --xbm-tag-surface: #FEE2E2; --xbm-tag-text: #7F1D1D; --xbm-tag-border: #DC2626; }
+[data-tag-color='rose'] { --xbm-tag-surface: #FFE4E6; --xbm-tag-text: #881337; --xbm-tag-border: #E11D48; }
+[data-tag-color='orange'] { --xbm-tag-surface: #FFEDD5; --xbm-tag-text: #7C2D12; --xbm-tag-border: #C2410C; }
+[data-tag-color='amber'] { --xbm-tag-surface: #FEF3C7; --xbm-tag-text: #78350F; --xbm-tag-border: #B45309; }
+[data-tag-color='lime'] { --xbm-tag-surface: #ECFCCB; --xbm-tag-text: #365314; --xbm-tag-border: #4D7C0F; }
+[data-tag-color='green'] { --xbm-tag-surface: #DCFCE7; --xbm-tag-text: #14532D; --xbm-tag-border: #15803D; }
+[data-tag-color='emerald'] { --xbm-tag-surface: #D1FAE5; --xbm-tag-text: #064E3B; --xbm-tag-border: #047857; }
+[data-tag-color='teal'] { --xbm-tag-surface: #CCFBF1; --xbm-tag-text: #134E4A; --xbm-tag-border: #0F766E; }
+[data-tag-color='cyan'] { --xbm-tag-surface: #CFFAFE; --xbm-tag-text: #164E63; --xbm-tag-border: #0E7490; }
+[data-tag-color='blue'] { --xbm-tag-surface: #DBEAFE; --xbm-tag-text: #1E3A8A; --xbm-tag-border: #2563EB; }
+[data-tag-color='indigo'] { --xbm-tag-surface: #E0E7FF; --xbm-tag-text: #312E81; --xbm-tag-border: #4F46E5; }
+[data-tag-color='violet'] { --xbm-tag-surface: #EDE9FE; --xbm-tag-text: #4C1D95; --xbm-tag-border: #7C3AED; }
+[data-tag-color='purple'] { --xbm-tag-surface: #F3E8FF; --xbm-tag-text: #581C87; --xbm-tag-border: #9333EA; }
+
+[data-theme='dark'] [data-tag-color='slate'], .dark [data-tag-color='slate'] { --xbm-tag-surface: #27303F; --xbm-tag-text: #F1F5F9; --xbm-tag-border: #94A3B8; }
+[data-theme='dark'] [data-tag-color='red'], .dark [data-tag-color='red'] { --xbm-tag-surface: #45151A; --xbm-tag-text: #FEE2E2; --xbm-tag-border: #F87171; }
+[data-theme='dark'] [data-tag-color='rose'], .dark [data-tag-color='rose'] { --xbm-tag-surface: #471422; --xbm-tag-text: #FFE4E6; --xbm-tag-border: #FB7185; }
+[data-theme='dark'] [data-tag-color='orange'], .dark [data-tag-color='orange'] { --xbm-tag-surface: #431F0E; --xbm-tag-text: #FFEDD5; --xbm-tag-border: #FB923C; }
+[data-theme='dark'] [data-tag-color='amber'], .dark [data-tag-color='amber'] { --xbm-tag-surface: #42250B; --xbm-tag-text: #FEF3C7; --xbm-tag-border: #FBBF24; }
+[data-theme='dark'] [data-tag-color='lime'], .dark [data-tag-color='lime'] { --xbm-tag-surface: #243611; --xbm-tag-text: #ECFCCB; --xbm-tag-border: #A3E635; }
+[data-theme='dark'] [data-tag-color='green'], .dark [data-tag-color='green'] { --xbm-tag-surface: #123522; --xbm-tag-text: #DCFCE7; --xbm-tag-border: #4ADE80; }
+[data-theme='dark'] [data-tag-color='emerald'], .dark [data-tag-color='emerald'] { --xbm-tag-surface: #0E342A; --xbm-tag-text: #D1FAE5; --xbm-tag-border: #34D399; }
+[data-theme='dark'] [data-tag-color='teal'], .dark [data-tag-color='teal'] { --xbm-tag-surface: #113434; --xbm-tag-text: #CCFBF1; --xbm-tag-border: #2DD4BF; }
+[data-theme='dark'] [data-tag-color='cyan'], .dark [data-tag-color='cyan'] { --xbm-tag-surface: #10323F; --xbm-tag-text: #CFFAFE; --xbm-tag-border: #22D3EE; }
+[data-theme='dark'] [data-tag-color='blue'], .dark [data-tag-color='blue'] { --xbm-tag-surface: #172B4D; --xbm-tag-text: #DBEAFE; --xbm-tag-border: #60A5FA; }
+[data-theme='dark'] [data-tag-color='indigo'], .dark [data-tag-color='indigo'] { --xbm-tag-surface: #222454; --xbm-tag-text: #E0E7FF; --xbm-tag-border: #818CF8; }
+[data-theme='dark'] [data-tag-color='violet'], .dark [data-tag-color='violet'] { --xbm-tag-surface: #2E1D56; --xbm-tag-text: #EDE9FE; --xbm-tag-border: #A78BFA; }
+[data-theme='dark'] [data-tag-color='purple'], .dark [data-tag-color='purple'] { --xbm-tag-surface: #361B4E; --xbm-tag-text: #F3E8FF; --xbm-tag-border: #C084FC; }
+
+/* Custom X-styled Calendar (react-day-picker v10) */
+.xbm-calendar .rdp-root {
+  --rdp-accent-color: var(--x-accent);
+  --rdp-accent-background-color: var(--x-accent-soft);
+  width: 100%;
+  font-size: 0.8125rem;
+  color: var(--x-text);
+}
+
+.xbm-calendar .rdp-months {
+  position: relative;
+  width: 100%;
+}
+
+.xbm-calendar .rdp-month {
+  width: 100%;
+}
+
+.xbm-calendar .rdp-month_caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 38px;
+  margin-bottom: 10px;
+}
+
+.xbm-calendar .rdp-dropdowns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.xbm-calendar .rdp-dropdown_root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.xbm-calendar .rdp-dropdown {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  background-color: var(--x-bg);
+  color: var(--x-text);
+}
+
+.xbm-calendar .rdp-caption_label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  border: 1px solid var(--x-border-strong);
+  background: var(--x-surface);
+  color: var(--x-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.xbm-calendar .rdp-dropdown_root:hover .rdp-caption_label {
+  background: var(--x-surface-hover);
+  border-color: var(--x-accent);
+}
+
+.xbm-calendar .rdp-dropdown_root:has(:focus-visible) .rdp-caption_label {
+  outline: 2px solid var(--x-accent);
+  outline-offset: 2px;
+}
+
+.xbm-calendar .rdp-nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 34px;
+  pointer-events: none;
+}
+
+.xbm-calendar .rdp-button_previous,
+.xbm-calendar .rdp-button_next {
+  pointer-events: auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: 1px solid var(--x-border);
+  background: var(--x-surface);
+  color: var(--x-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.xbm-calendar .rdp-button_previous:hover:not(:disabled),
+.xbm-calendar .rdp-button_next:hover:not(:disabled) {
+  background: var(--x-surface-hover);
+  border-color: var(--x-border-strong);
+}
+
+.xbm-calendar .rdp-button_previous:disabled,
+.xbm-calendar .rdp-button_next:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.xbm-calendar .rdp-month_grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0 2px;
+}
+
+.xbm-calendar .rdp-weekday {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--x-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 0 6px;
+  text-align: center;
+}
+
+.xbm-calendar .rdp-day {
+  text-align: center;
+  padding: 1px 0;
+}
+
+.xbm-calendar .rdp-day_button {
+  width: 34px;
+  height: 34px;
+  margin: 0 auto;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--x-text);
+  font-size: 0.8rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.xbm-calendar .rdp-day_button:hover {
+  background: var(--x-surface-hover);
+}
+
+.xbm-calendar .rdp-outside .rdp-day_button {
+  color: var(--x-muted);
+  opacity: 0.4;
+}
+
+.xbm-calendar .rdp-today .rdp-day_button {
+  border-color: var(--x-accent);
+  color: var(--x-accent-text);
+  font-weight: 700;
+}
+
+.xbm-calendar .rdp-selected .rdp-day_button {
+  background: var(--x-accent);
+  border-color: var(--x-accent);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.xbm-calendar .rdp-selected .rdp-day_button:hover {
+  background: var(--x-accent-hover);
+}
+
+@keyframes xbm-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.xbm-indeterminate-bar {
+  width: 35%;
+  animation: xbm-indeterminate 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xbm-indeterminate-bar {
+    width: 100%;
+    animation: none;
+    opacity: 0.7;
+  }
+}
