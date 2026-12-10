@@ -27,6 +27,7 @@ export interface BookmarkCardProps {
   onToggleTag: (tweetId: string, tagId: string, assign: boolean) => Promise<void>;
   onCreateAndAssignTag: (tweetId: string, name: string) => Promise<void>;
   onToggleStage: (tweetId: string, staged: boolean) => Promise<void>;
+  onHashtagClick?: (hashtag: string) => void;
 }
 
 function formatShortDate(iso: string | null): string {
@@ -50,6 +51,7 @@ export function BookmarkCard({
   onToggleTag,
   onCreateAndAssignTag,
   onToggleStage,
+  onHashtagClick,
 }: BookmarkCardProps) {
   const { bookmark, annotation } = item;
   const [mediaLoadedOverride, setMediaLoadedOverride] = useState(false);
@@ -199,6 +201,7 @@ export function BookmarkCard({
             text={bookmark.text}
             paragraphClassName="xbm-bidi m-0 w-full whitespace-pre-wrap text-[15px] leading-[1.48] text-[var(--x-text)] [overflow-wrap:anywhere]"
             toggleContextLabel={`bookmark by ${safeIdentity}`}
+            {...(onHashtagClick ? { onHashtagClick } : {})}
           />
 
           {/* Remote X media slider & full-screen lightbox with Privacy Mode & no-referrer (FR-DSP-004, FR-DSP-005) */}
@@ -295,6 +298,7 @@ export function BookmarkCard({
                 toggleContextLabel={`quoted post in bookmark by ${safeIdentity}`}
                 maxChars={240}
                 maxLines={5}
+                {...(onHashtagClick ? { onHashtagClick } : {})}
               />
             </div>
           )}

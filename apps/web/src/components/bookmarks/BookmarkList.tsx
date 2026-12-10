@@ -16,6 +16,7 @@ import { BookmarkCard } from './BookmarkCard.tsx';
 export interface BookmarkListProps {
   summaryHeadingRef?: RefObject<HTMLHeadingElement | null>;
   onOpenSyncModal: () => void;
+  onHashtagClick?: (hashtag: string) => void;
 }
 
 function buildPageNumbers(current: number, total: number): (number | 'ellipsis')[] {
@@ -35,6 +36,7 @@ function buildPageNumbers(current: number, total: number): (number | 'ellipsis')
 export function BookmarkList({
   summaryHeadingRef: externalHeadingRef,
   onOpenSyncModal,
+  onHashtagClick,
 }: BookmarkListProps) {
   const {
     bookmarks,
@@ -178,6 +180,7 @@ export function BookmarkList({
       onToggleTag={toggleBookmarkTag}
       onCreateAndAssignTag={handleCreateAndAssign}
       onToggleStage={toggleStageForRemoval}
+      {...(onHashtagClick ? { onHashtagClick } : {})}
     />
   );
 

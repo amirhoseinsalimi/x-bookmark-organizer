@@ -428,4 +428,30 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
     await user.click(screen.getByRole('button', { name: /Create .networking. and assign/ }));
     await waitFor(() => expect(screen.getByLabelText('networking')).toBeChecked());
   });
+
+  it('adds clicked #hashtags in tweets to the top search box and filters bookmarks', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    await repo.commitCapturePage(
+      { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
+      [
+        makeBookmark('1900001', { text: 'Deep dive into #TypeScript and #Compilers' }),
+        makeBookmark('1900002', { text: 'Cooking pasta tonight #Food' }),
+      ],
+      '2026-08-01T00:00:00.000Z',
+    );
+
+    renderApp(repo);
+    await waitFor(() => expect(screen.getByText(/Showing 1–2 of 2 bookmarks/)).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '#TypeScript' }));
+    const searchBox = screen.getByRole('searchbox', { name: 'Search bookmarks' });
+    expect(searchBox).toHaveValue('#TypeScript');
+    await waitFor(() => expect(screen.getByText(/Showing 1–1 of 1 bookmarks/)).toBeInTheDocument());
+    expect(screen.queryByText(/Cooking pasta/)).toBeNull();
+
+    // Clicking another hashtag appends it as plain text
+    await user.click(screen.getByRole('button', { name: '#Compilers' }));
+    expect(searchBox).toHaveValue('#TypeScript #Compilers');
+  });
 });

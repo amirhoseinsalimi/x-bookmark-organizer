@@ -76,6 +76,38 @@ function isInsideNestedQuotedCard(
   return false;
 }
 
+function isElementHidden(el: Element): boolean {
+  if (el.closest('[hidden], [aria-hidden="true"]')) {
+    return true;
+  }
+  let cur: Element | null = el;
+  while (cur) {
+    if (cur instanceof HTMLElement && cur.style.display === 'none') {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function getArticleCanonicalTimeStatusId(
+  article: Element,
+  expectedTweetId: string,
+): string | null {
+  const timeAnchors = Array.from(
+    article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'),
+  );
+  for (const a of timeAnchors) {
+    if (!a.querySelector('time')) continue;
+    if (isInsideNestedQuotedCard(a, article, expectedTweetId)) continue;
+    const statusId = extractStatusIdFromPath(a.getAttribute('href') ?? '');
+    if (statusId) {
+      return statusId;
+    }
+  }
+  return null;
+}
+
 function findMatchingPrimaryArticles(doc: Document, expectedTweetId: string): HTMLElement[] {
   const exactStatusHrefPattern = new RegExp(
     `^/(?:[A-Za-z0-9_]{1,15}|i/web)/status/${expectedTweetId}$`,
@@ -83,9 +115,26 @@ function findMatchingPrimaryArticles(doc: Document, expectedTweetId: string): HT
   const statusSubpathPattern = new RegExp(
     `^/(?:[A-Za-z0-9_]{1,15}|i/web)/status/${expectedTweetId}/`,
   );
-  const articles = Array.from(doc.querySelectorAll<HTMLElement>('article'));
 
-  return articles.filter((article) => {
+  // Prefer visible primary column / main landmark when present so hidden route caches or sidebars are ignored
+  const primaryScope =
+    doc.querySelector<HTMLElement>('[data-testid="primaryColumn"]') ??
+    doc.querySelector<HTMLElement>('main') ??
+    doc;
+  const scopedArticles = Array.from(primaryScope.querySelectorAll<HTMLElement>('article'));
+  const candidateArticles = (
+    scopedArticles.length > 0
+      ? scopedArticles
+      : Array.from(doc.querySelectorAll<HTMLElement>('article'))
+  ).filter((article) => !isElementHidden(article));
+
+  let matched = candidateArticles.filter((article) => {
+    // Exclude articles whose own canonical <time> status link belongs to a different tweet (e.g., replies/parents)
+    const timeStatusId = getArticleCanonicalTimeStatusId(article, expectedTweetId);
+    if (timeStatusId && timeStatusId !== expectedTweetId) {
+      return false;
+    }
+
     // 0. Check data-href on the <article> element itself if present
     const articleDataHref = article.getAttribute('data-href');
     if (articleDataHref) {
@@ -101,6 +150,7 @@ function findMatchingPrimaryArticles(doc: Document, expectedTweetId: string): HT
 
     // 1. Standard primary tweet status anchor outside nested quoted-tweet cards
     const anchors = Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'));
+    let hasExactStatus = false;
     let hasDifferentPrimaryStatus = false;
     let hasExpectedSubpathStatus = false;
 
@@ -110,7 +160,8 @@ function findMatchingPrimaryArticles(doc: Document, expectedTweetId: string): HT
         continue;
       }
       if (exactStatusHrefPattern.test(href)) {
-        return true;
+        hasExactStatus = true;
+        continue;
       }
       if (statusSubpathPattern.test(href)) {
         hasExpectedSubpathStatus = true;
@@ -120,6 +171,10 @@ function findMatchingPrimaryArticles(doc: Document, expectedTweetId: string): HT
       if (otherId && otherId !== expectedTweetId) {
         hasDifferentPrimaryStatus = true;
       }
+    }
+
+    if (hasExactStatus) {
+      return true;
     }
 
     // 2. x-web fallback: primary tweet card wrapper with data-href="/<handle>/status/<id>"
@@ -146,6 +201,174 @@ function findMatchingPrimaryArticles(doc: Document, expectedTweetId: string): HT
 
     return false;
   });
+
+  if (matched.length <= 1) {
+    return matched;
+  }
+
+  // Deduplicate nested <article> wrappers for the same tweet (keep innermost matched article)
+  const nonAncestor = matched.filter(
+    (candidate) => !matched.some((other) => other !== candidate && candidate.contains(other)),
+  );
+  if (nonAncestor.length > 0 && nonAncestor.length < matched.length) {
+    matched = nonAncestor;
+  }
+  if (matched.length <= 1) {
+    return matched;
+  }
+
+  // Disambiguate focal tweet on /status/<id>: X marks the focal <article> with tabindex="-1"
+  const focalTabIndex = matched.filter((article) => article.getAttribute('tabindex') === '-1');
+  if (focalTabIndex.length === 1) {
+    return focalTabIndex;
+  }
+
+  // Prefer the single article whose canonical <time> link matches expectedTweetId
+  const withCanonicalTime = matched.filter(
+    (article) => getArticleCanonicalTimeStatusId(article, expectedTweetId) === expectedTweetId,
+  );
+  if (withCanonicalTime.length === 1) {
+    return withCanonicalTime;
+  }
+
+  // Prefer the single matched article that actually contains a bookmark action control
+  const withBookmarkControl = matched.filter((article) => {
+    const controls = findBookmarkControls(article, expectedTweetId);
+    return controls.removeButtons.length + controls.addButtons.length > 0;
+  });
+  if (withBookmarkControl.length === 1) {
+    return withBookmarkControl;
+  }
+
+  return matched;
+}
+
+const FORBIDDEN_TEST_IDS = new Set([
+  'like',
+  'unlike',
+  'retweet',
+  'unretweet',
+  'reply',
+  'delete',
+  'share',
+  'caret',
+]);
+
+const FORBIDDEN_LABEL_REGEX =
+  /\b(like|liked|unlike|repost|reposted|retweet|retweeted|reply|replies|delete|deleted|share|grok|views?)\b/i;
+
+/**
+ * Defense-in-depth guard immediately before clicking: guarantees we NEVER click
+ * Like, Repost/Retweet, Reply, Delete, Share, or any non-bookmark UI control.
+ */
+function isStrictlyBookmarkRemoveControl(el: HTMLElement): boolean {
+  const tag = el.tagName.toUpperCase();
+  const role = (el.getAttribute('role') ?? '').toLowerCase();
+  if (tag !== 'BUTTON' && role !== 'button') {
+    return false;
+  }
+
+  const testId = el.getAttribute('data-testid');
+  if (testId !== null) {
+    if (FORBIDDEN_TEST_IDS.has(testId)) {
+      return false;
+    }
+    if (testId === 'removeBookmark') {
+      return true;
+    }
+    if (testId === 'bookmark' && el.getAttribute('aria-pressed') === 'true') {
+      return true;
+    }
+    return false;
+  }
+
+  const label = (el.getAttribute('aria-label') ?? '').trim();
+  if (!label || FORBIDDEN_LABEL_REGEX.test(label)) {
+    return false;
+  }
+  const pressed = el.getAttribute('aria-pressed');
+  return (
+    /^Remove\s+Bookmark$/i.test(label) ||
+    /(?:^|\.\s*)Bookmarked$/i.test(label) ||
+    (pressed === 'true' && /\bBookmarks?\b/i.test(label))
+  );
+}
+
+function dispatchRealisticClick(el: HTMLElement): void {
+  if (typeof el.scrollIntoView === 'function') {
+    try {
+      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    } catch {
+      // Ignore scrollIntoView errors in synthetic DOM environments
+    }
+  }
+  if (typeof el.focus === 'function') {
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+  }
+
+  const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+  const clientX = rect ? Math.round(rect.left + rect.width / 2) : 0;
+  const clientY = rect ? Math.round(rect.top + rect.height / 2) : 0;
+
+  if (typeof PointerEvent === 'function') {
+    el.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        button: 0,
+        buttons: 1,
+        clientX,
+        clientY,
+      }),
+    );
+  }
+  el.dispatchEvent(
+    new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      button: 0,
+      buttons: 1,
+      clientX,
+      clientY,
+    }),
+  );
+  if (typeof PointerEvent === 'function') {
+    el.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        button: 0,
+        buttons: 0,
+        clientX,
+        clientY,
+      }),
+    );
+  }
+  el.dispatchEvent(
+    new MouseEvent('mouseup', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      button: 0,
+      buttons: 0,
+      clientX,
+      clientY,
+    }),
+  );
+  el.click();
 }
 
 function findBookmarkControls(
@@ -189,7 +412,12 @@ function findBookmarkControls(
       (pressed === 'true' && /\bBookmarks?\b/i.test(label))
     ) {
       labelRemove.push(btn);
-    } else if (pressed !== 'true' && /(?:^|\.\s*)Bookmark$/i.test(label)) {
+    } else if (
+      pressed !== 'true' &&
+      (/(?:^|\.\s*)Bookmark$/i.test(label) ||
+        (pressed === 'false' && /\bBookmarks?\b/i.test(label)) ||
+        /^\d[\d,.\sKMB]*\s+Bookmarks?$/i.test(label))
+    ) {
       labelAdd.push(btn);
     }
   }
@@ -211,6 +439,7 @@ export async function verifyAndClickUnbookmark(
   options?: {
     expectedAccountId?: string | null;
     detectedAccountId?: string | null;
+    reactHydrated?: boolean;
     waitMs?: number;
     hydrationTimeoutMs?: number;
   },
@@ -247,11 +476,11 @@ export async function verifyAndClickUnbookmark(
 
   const hydrationTimeoutMs =
     options?.hydrationTimeoutMs ??
-    (options?.waitMs !== undefined && options.waitMs < 50 ? 0 : 5000);
+    (options?.waitMs !== undefined && options.waitMs < 50 ? 0 : 12_000);
   const startMs = Date.now();
 
   let matchingArticles = findMatchingPrimaryArticles(doc, expectedTweetId);
-  while (matchingArticles.length === 0 && Date.now() - startMs < hydrationTimeoutMs) {
+  while (matchingArticles.length !== 1 && Date.now() - startMs < hydrationTimeoutMs) {
     await new Promise((resolve) => setTimeout(resolve, 200));
     matchingArticles = findMatchingPrimaryArticles(doc, expectedTweetId);
   }
@@ -293,13 +522,30 @@ export async function verifyAndClickUnbookmark(
   }
 
   const removeButton = controls.removeButtons[0]!;
-  removeButton.click();
+  if (!isStrictlyBookmarkRemoveControl(removeButton)) {
+    return {
+      kind: 'Halt',
+      haltReason: 'AMBIGUOUS_SELECTOR',
+      reason: 'Target control failed strict bookmark-only verification. Halted with 0 clicks.',
+    };
+  }
+
+  const beforeDiag = [
+    removeButton.getAttribute('data-testid') ? `testid=${removeButton.getAttribute('data-testid')}` : null,
+    removeButton.getAttribute('aria-pressed') !== null
+      ? `pressed=${removeButton.getAttribute('aria-pressed')}`
+      : null,
+    removeButton.getAttribute('aria-label') ? `label="${removeButton.getAttribute('aria-label')}"` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  dispatchRealisticClick(removeButton);
 
   const waitMs = options?.waitMs ?? 600;
   await new Promise((resolve) => setTimeout(resolve, waitMs));
 
   const postCheckStart = Date.now();
-  const postTimeoutMs = waitMs < 50 ? 0 : 2500;
+  const postTimeoutMs = waitMs < 50 ? 0 : 8000;
   const readPostControls = () => {
     if (!activeArticle.isConnected) {
       const refreshed = findMatchingPrimaryArticles(doc, expectedTweetId);
@@ -322,9 +568,25 @@ export async function verifyAndClickUnbookmark(
     return { kind: 'Succeeded' };
   }
 
+  const afterBtn = postControls.removeButtons[0] ?? postControls.addButtons[0] ?? (removeButton.isConnected ? removeButton : null);
+  const afterDiag = afterBtn
+    ? [
+        afterBtn.getAttribute('data-testid') ? `testid=${afterBtn.getAttribute('data-testid')}` : null,
+        afterBtn.getAttribute('aria-pressed') !== null
+          ? `pressed=${afterBtn.getAttribute('aria-pressed')}`
+          : null,
+        afterBtn.getAttribute('aria-label') ? `label="${afterBtn.getAttribute('aria-label')}"` : null,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : 'none';
+
+  const hydratedTag =
+    options?.reactHydrated !== undefined ? `; hydrated=${String(options.reactHydrated)}` : '';
+
   return {
     kind: 'Failed',
-    reason: 'Could not confirm bookmark removal state transition on X after click.',
+    reason: `Could not confirm bookmark removal state transition on X after click (before: ${beforeDiag || 'none'}${hydratedTag}; after: ${afterDiag || 'none'}).`,
   };
 }
 

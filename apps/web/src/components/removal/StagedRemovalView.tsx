@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import {
   buildCanonicalTweetUrl,
   MAX_PROPOSAL_PREVIEWS,
@@ -19,7 +20,8 @@ export interface StagedRemovalViewProps {
 }
 
 export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
-  const { bookmarks, annotationsByTweetId, extensionPaired, removalJob } = useWorkspaceState();
+  const { bookmarks, annotationsByTweetId, extensionPaired, removalJob, alertMessage } =
+    useWorkspaceState();
   const {
     toggleStageForRemoval,
     proposeRemoteRemovalWave,
@@ -27,6 +29,7 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
     markManuallyUnbookmarked,
     deleteUnavailableLocally,
     refreshExtensionStatus,
+    clearAlert,
   } = useWorkspaceActions();
 
   const [confirmWaveOpen, setConfirmWaveOpen] = useState(false);
@@ -88,6 +91,12 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
             bookmark only removes it from your X Bookmarks and{' '}
             <strong className="text-[var(--x-text)]">does not delete the post</strong>.
           </p>
+
+          {alertMessage && (
+            <Alert tone="danger" title="Action required" onClose={clearAlert}>
+              <RichTweetText text={alertMessage} />
+            </Alert>
+          )}
 
           {wavePlan.excludedRemovedOnXCount > 0 && (
             <Alert tone="neutral" title="Already removed on X">
@@ -172,9 +181,31 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
           {removalJob.status === 'awaiting_popup' && (
             <Alert tone="warning" title="Confirm in the extension popup">
               Ready to remove {removalJob.total}{' '}
-              {removalJob.total === 1 ? 'bookmark' : 'bookmarks'}. Open the extension popup within 5
-              minutes to review and confirm.
+              {removalJob.total === 1 ? 'bookmark' : 'bookmarks'}. Review and confirm in the
+              extension popup within 5 minutes (if it didn&apos;t open automatically, click the{' '}
+              <strong className="text-[var(--x-text)]">X Bookmark Organizer Bridge</strong> icon in
+              your toolbar).
             </Alert>
+          )}
+
+          {removalJob.status === 'running' && (
+            <div
+              aria-busy="true"
+              className="flex flex-col gap-2 rounded-2xl border border-[var(--x-accent)]/40 bg-[var(--x-accent-soft)] p-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--x-accent-text)]">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                  <span>Removing bookmarks on X…</span>
+                </div>
+                <span className="rounded-full bg-[var(--x-bg)]/80 px-2 py-0.5 text-[11px] font-bold text-[var(--x-text)]">
+                  {removalJob.completed}/{removalJob.total}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--x-border)]">
+                <div className="xbm-indeterminate-bar h-full rounded-full bg-[var(--x-accent)]" />
+              </div>
+            </div>
           )}
 
           {removalJob.outcomes.length > 0 && (

@@ -19,6 +19,7 @@ export interface RemovalControllerDeps {
     tabId: number,
     tweetId: string,
     expectedAccountId: string,
+    username?: string,
   ) => Promise<StepExecutionResult>;
   delay?: (ms: number) => Promise<void>;
   rng?: () => number;
@@ -106,7 +107,12 @@ export class RemovalController {
         break;
       }
 
-      const stepRes = await this.deps.executeItemUnbookmark(tabId, item.tweetId, proposal.accountId);
+      const stepRes = await this.deps.executeItemUnbookmark(
+        tabId,
+        item.tweetId,
+        proposal.accountId,
+        item.username,
+      );
 
       if (stepRes.kind === 'Succeeded') {
         const outcome: RemovalItemOutcome = { tweetId: item.tweetId, status: 'Succeeded' };

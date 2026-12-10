@@ -125,86 +125,71 @@ export const BridgeErrorCodeSchema = z.enum([
 export type BridgeErrorCode = z.infer<typeof BridgeErrorCodeSchema>;
 
 export const BridgeResponseSchema = z.discriminatedUnion('ok', [
-  z
-    .object({
-      ok: z.literal(true),
-      connected: z.boolean().optional(),
-      extensionVersion: z.string().min(1).max(32).optional(),
-      activeJob: z.enum(['capture', 'removal']).nullable().optional(),
-      jobId: z.string().optional(),
-      requestId: z.string().optional(),
-      expiresAt: z.number().optional(),
-      pendingProposalId: z.string().nullable().optional(),
-      xTab: z
-        .object({
-          available: z.boolean(),
-          onBookmarksPage: z.boolean(),
-          account: AccountSummarySchema.nullable(),
-        })
-        .strict()
-        .optional(),
-    })
-    .strict(),
-  z
-    .object({
-      ok: z.literal(false),
-      code: BridgeErrorCodeSchema,
-      message: z.string().max(300),
-      detectedAccount: AccountSummarySchema.optional(),
-    })
-    .strict(),
+  z.object({
+    ok: z.literal(true),
+    connected: z.boolean().optional(),
+    extensionVersion: z.string().min(1).max(32).optional(),
+    activeJob: z.enum(['capture', 'removal']).nullable().optional(),
+    jobId: z.string().optional(),
+    requestId: z.string().optional(),
+    expiresAt: z.number().optional(),
+    pendingProposalId: z.string().nullable().optional(),
+    xTab: z
+      .object({
+        available: z.boolean(),
+        onBookmarksPage: z.boolean(),
+        account: AccountSummarySchema.nullable(),
+      })
+      .optional(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    code: BridgeErrorCodeSchema,
+    message: z.string().max(300),
+    detectedAccount: AccountSummarySchema.optional(),
+  }),
 ]);
 
 export type BridgeResponse = z.infer<typeof BridgeResponseSchema>;
 
 export const BridgeEventSchema = z.discriminatedUnion('type', [
-  z
-    .object({
-      type: z.literal('CAPTURE_PAGE'),
-      jobId: z.string(),
-      account: AccountSummarySchema,
-      bookmarks: z.array(BookmarkRecordSchema),
-      driftDiagnostics: z.array(DriftDiagnosticSchema),
-      capturedCount: z.number().int().min(0),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('CAPTURE_STATE'),
-      jobId: z.string(),
-      status: z.enum(['running', 'completed', 'interrupted', 'halted']),
-      reason: HaltReasonSchema.optional(),
-      capturedCount: z.number().int().min(0),
-      suspectedCeiling: z.boolean().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('PROPOSAL_STATUS'),
-      requestId: z.string(),
-      status: z.enum(['awaiting_popup', 'confirmed', 'rejected', 'expired']),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('REMOVAL_PROGRESS'),
-      jobId: z.string(),
-      requestId: z.string(),
-      itemOutcome: RemovalItemOutcomeSchema,
-      completed: z.number().int().min(0),
-      total: z.number().int().min(1),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('REMOVAL_COMPLETE'),
-      jobId: z.string(),
-      requestId: z.string(),
-      status: z.enum(['completed', 'stopped', 'halted']),
-      haltReason: HaltReasonSchema.optional(),
-      outcomes: z.array(RemovalItemOutcomeSchema),
-    })
-    .strict(),
+  z.object({
+    type: z.literal('CAPTURE_PAGE'),
+    jobId: z.string(),
+    account: AccountSummarySchema,
+    bookmarks: z.array(BookmarkRecordSchema),
+    driftDiagnostics: z.array(DriftDiagnosticSchema),
+    capturedCount: z.number().int().min(0),
+  }),
+  z.object({
+    type: z.literal('CAPTURE_STATE'),
+    jobId: z.string(),
+    status: z.enum(['running', 'completed', 'interrupted', 'halted']),
+    reason: HaltReasonSchema.optional(),
+    capturedCount: z.number().int().min(0),
+    suspectedCeiling: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('PROPOSAL_STATUS'),
+    requestId: z.string(),
+    status: z.enum(['awaiting_popup', 'confirmed', 'rejected', 'expired']),
+  }),
+  z.object({
+    type: z.literal('REMOVAL_PROGRESS'),
+    jobId: z.string(),
+    requestId: z.string(),
+    itemOutcome: RemovalItemOutcomeSchema,
+    completed: z.number().int().min(0),
+    total: z.number().int().min(1),
+  }),
+  z.object({
+    type: z.literal('REMOVAL_COMPLETE'),
+    jobId: z.string(),
+    requestId: z.string(),
+    status: z.enum(['completed', 'stopped', 'halted']),
+    haltReason: HaltReasonSchema.optional(),
+    outcomes: z.array(RemovalItemOutcomeSchema),
+  }),
 ]);
 
 export type BridgeEvent = z.infer<typeof BridgeEventSchema>;

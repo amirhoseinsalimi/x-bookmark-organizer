@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  BridgeEventSchema,
   BridgeRequestSchema,
+  BridgeResponseSchema,
   MAX_IMPORT_BYTES,
   mergeCapturedBookmark,
   normalizeXBookmarksPayload,
@@ -278,6 +280,31 @@ describe('Bridge Contract & Removal Wave Invariants (IF-002, FR-REM-005)', () =>
         items: tooMany,
       }).success,
     ).toBe(false);
+  });
+
+  it('strips unknown future fields in BridgeResponseSchema and BridgeEventSchema for forward compatibility', () => {
+    const parsedResponse = BridgeResponseSchema.safeParse({
+      ok: true,
+      connected: true,
+      extensionVersion: '1.2.0',
+      futureExtensionCapability: true,
+    });
+    expect(parsedResponse.success).toBe(true);
+    if (parsedResponse.success) {
+      expect('futureExtensionCapability' in parsedResponse.data).toBe(false);
+    }
+
+    const parsedEvent = BridgeEventSchema.safeParse({
+      type: 'CAPTURE_STATE',
+      jobId: 'job-1',
+      status: 'completed',
+      capturedCount: 10,
+      futureEventMetadata: 'ignored',
+    });
+    expect(parsedEvent.success).toBe(true);
+    if (parsedEvent.success) {
+      expect('futureEventMetadata' in parsedEvent.data).toBe(false);
+    }
   });
 
   it('selects <=25 deterministic staged items and excludes already RemovedOnX bookmarks', () => {

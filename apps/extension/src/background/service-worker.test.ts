@@ -136,6 +136,7 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
     let activeTabAccount = { accountId: '999', username: 'wrong_acc', displayName: 'Wrong' };
     const storage = createMemorySessionStorage();
     const events: BridgeEvent[] = [];
+    const proposalChangedSpy = vi.fn();
     const executeSpy = vi.fn(async (_tabId: number, tweetId: string) => {
       if (tweetId === '19004') return { kind: 'Failed' as const, reason: 'No state transition' };
       if (tweetId === '19005') {
@@ -149,6 +150,7 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
       extensionId: EXTENSION_ID,
       extensionVersion: '1.0.0',
       popupUrlPrefix: POPUP_PREFIX,
+      onPendingProposalChanged: proposalChangedSpy,
       now: () => clock,
       delay: async () => {},
       findXTab: async () => ({
@@ -188,6 +190,7 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
     );
     expect(prop.ok).toBe(true);
     if (!prop.ok || !prop.requestId) return;
+    expect(proposalChangedSpy).toHaveBeenCalledWith(6, prop.requestId);
 
     // Wrong X account tab -> rejects ACCOUNT_MISMATCH WITHOUT burning the proposal (SEC M-3)
     const wrongAccConfirm = (await router.handleInternalMessage(
@@ -204,6 +207,7 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
       POPUP_SENDER,
     )) as { ok: boolean };
     expect(confirmed.ok).toBe(true);
+    expect(proposalChangedSpy).toHaveBeenLastCalledWith(0, null);
 
     // Replay of same requestId is rejected (TM-04)
     const replay = (await router.handleInternalMessage(

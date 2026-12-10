@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Automatically opens the extension confirmation popup (via `chrome.action.openPopup()` with a focused popup-window fallback and red toolbar badge) when a bookmark removal batch is ready for confirmation.
+
+### Fixed
+- Disambiguated focal tweet `<article>` matching on X status pages when nested `<article>` wrappers, hidden route caches, or replies referencing the focal tweet are present in the DOM.
+- Improved reliability of remote unbookmarking on X's SSR `x-web` pages by navigating directly to canonical `/<username>/status/<id>` URLs, waiting for React hydration on the target tweet's bookmark button, enforcing a strict bookmark-only pre-click guard, and dispatching realistic pointer + mouse + click events.
+
 ## [1.0.0] - 2026-12-10
 
 ### Added

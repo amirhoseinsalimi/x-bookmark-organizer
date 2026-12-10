@@ -1,6 +1,7 @@
 import {
   AccountSummarySchema,
   BridgeRequestSchema,
+  buildCanonicalTweetUrl,
   ContentRelayMessageSchema,
   PopupMessageSchema,
   PortAuthMessageSchema,
@@ -61,9 +62,11 @@ export interface ServiceWorkerRouterDeps {
     tabId: number,
     tweetId: string,
     expectedAccountId: string,
+    username?: string,
   ) => Promise<StepExecutionResult>;
   reloadTab?: (tabId: number) => Promise<void>;
   disconnectAllPorts?: () => void;
+  onPendingProposalChanged?: (pendingCount: number, requestId: string | null) => Promise<void> | void;
   now?: () => number;
   delay?: (ms: number) => Promise<void>;
   rng?: () => number;
@@ -263,6 +266,11 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
           requestId: frozen.proposal.requestId,
           status: 'awaiting_popup',
         });
+        void Promise.resolve(
+          deps.onPendingProposalChanged?.(req.items.length, frozen.proposal.requestId),
+        ).catch(() => {
+          // Non-fatal if browser blocks programmatic popup opening
+        });
         return {
           ok: true,
           requestId: frozen.proposal.requestId,
@@ -274,6 +282,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
         if (session.pendingProposal?.requestId === req.requestId) {
           await saveSessionState(deps.storage, { ...session, pendingProposal: null });
           emitEvent({ type: 'PROPOSAL_STATUS', requestId: req.requestId, status: 'rejected' });
+          void Promise.resolve(deps.onPendingProposalChanged?.(0, null)).catch(() => {});
         }
         return { ok: true };
       }
@@ -312,6 +321,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
           if (state.pendingProposal?.requestId === msg.requestId) {
             await saveSessionState(deps.storage, { ...state, pendingProposal: null });
             emitEvent({ type: 'PROPOSAL_STATUS', requestId: msg.requestId, status: 'rejected' });
+            void Promise.resolve(deps.onPendingProposalChanged?.(0, null)).catch(() => {});
           }
           return { ok: true };
         }
@@ -324,6 +334,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
           }
           if (now() >= pending.expiresAt) {
             await saveSessionState(deps.storage, { ...preState, pendingProposal: null });
+            void Promise.resolve(deps.onPendingProposalChanged?.(0, null)).catch(() => {});
             return { ok: false, code: 'PROPOSAL_EXPIRED' };
           }
           if (captureController.isRunning() || removalController.isRunning()) {
@@ -352,6 +363,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
             requestId: consumed.proposal.requestId,
             status: 'confirmed',
           });
+          void Promise.resolve(deps.onPendingProposalChanged?.(0, null)).catch(() => {});
           void removalController.executeFrozenWave(jobId, xTab.tabId, consumed.proposal);
           return { ok: true, jobId };
         }
@@ -493,12 +505,69 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
   }
 
   const activePorts = new Set<chrome.runtime.Port>();
+  let confirmWindowId: number | null = null;
+
+  if (chrome.windows?.onRemoved) {
+    chrome.windows.onRemoved.addListener((closedId) => {
+      if (closedId === confirmWindowId) {
+        confirmWindowId = null;
+      }
+    });
+  }
 
   const router = createServiceWorkerRouter({
     storage: chrome.storage.session as unknown as SessionStorageLike,
     extensionId: chrome.runtime.id,
     extensionVersion: chrome.runtime.getManifest().version,
     popupUrlPrefix: chrome.runtime.getURL('popup/'),
+    async onPendingProposalChanged(pendingCount: number): Promise<void> {
+      try {
+        if (chrome.action?.setBadgeText) {
+          await chrome.action.setBadgeText({ text: pendingCount > 0 ? String(pendingCount) : '' });
+          if (pendingCount > 0 && chrome.action.setBadgeBackgroundColor) {
+            await chrome.action.setBadgeBackgroundColor({ color: '#F4212E' });
+          }
+        }
+      } catch {
+        // Ignore badge failures
+      }
+
+      if (pendingCount <= 0) {
+        return;
+      }
+
+      // 1. Try opening the native toolbar extension popup directly (Chrome 127+)
+      try {
+        if (typeof chrome.action?.openPopup === 'function') {
+          await chrome.action.openPopup();
+          return;
+        }
+      } catch {
+        // Fall back to a focused extension popup window when browser blocks openPopup()
+      }
+
+      // 2. Fallback: open popup/popup.html in a compact focused extension popup window
+      try {
+        if (confirmWindowId !== null) {
+          try {
+            await chrome.windows.update(confirmWindowId, { focused: true });
+            return;
+          } catch {
+            confirmWindowId = null;
+          }
+        }
+        const win = await chrome.windows.create({
+          url: chrome.runtime.getURL('popup/popup.html?confirm=1'),
+          type: 'popup',
+          width: 416,
+          height: 520,
+          focused: true,
+        });
+        confirmWindowId = win?.id ?? null;
+      } catch {
+        // User can still open the toolbar popup manually using the red badge
+      }
+    },
     disconnectAllPorts() {
       for (const port of activePorts) {
         try {
@@ -574,10 +643,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
       tabId: number,
       tweetId: string,
       expectedAccountId: string,
+      username?: string,
     ): Promise<StepExecutionResult> {
       try {
-        const targetUrl = `https://x.com/i/web/status/${tweetId}`;
-        const loadedPromise = waitForTweetTabComplete(tabId, tweetId, 10_000);
+        const targetUrl =
+          buildCanonicalTweetUrl(tweetId, username) ?? `https://x.com/i/web/status/${tweetId}`;
+        const loadedPromise = waitForTweetTabComplete(tabId, tweetId, 15_000);
         await chrome.tabs.update(tabId, { url: targetUrl });
         await loadedPromise;
         // Brief hydration wait for X React article tree to mount
@@ -593,112 +664,166 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
           };
         }
 
-        // Read authenticated viewer user_id in MAIN world (non-sensitive ID only, never cookies/tokens)
+        // Wait for React hydration specifically on the target tweet's bookmark button
+        // (SSR x-web renders HTML before listeners attach) and read authenticated viewer user_id in MAIN world
         let detectedAccountId: string | null = null;
+        let reactHydrated = false;
         try {
           const viewerResults = await chrome.scripting.executeScript({
             target: { tabId },
             world: 'MAIN',
-            func: () => {
+            args: [tweetId],
+            func: async (targetTweetId: string) => {
+              const hasReactAttached = (el: Element | null): boolean =>
+                Boolean(
+                  el &&
+                    Object.keys(el).some(
+                      (k) =>
+                        k.startsWith('__reactProps$') ||
+                        k.startsWith('__reactFiber$') ||
+                        k.startsWith('__reactContainer$'),
+                    ),
+                );
+              const findTargetBookmarkBtn = (): Element | null => {
+                const articles = Array.from(document.querySelectorAll('article'));
+                for (const art of articles) {
+                  const hasTarget =
+                    art.getAttribute('data-href')?.includes(`/status/${targetTweetId}`) ||
+                    Boolean(
+                      art.querySelector(
+                        `a[href*="/status/${targetTweetId}"], [data-href*="/status/${targetTweetId}"]`,
+                      ),
+                    );
+                  if (!hasTarget) continue;
+                  const btn = art.querySelector(
+                    '[data-testid="removeBookmark"], [data-testid="bookmark"], button[aria-label*="Bookmark" i]',
+                  );
+                  if (btn) return btn;
+                }
+                return null;
+              };
+
+              let hydrated = false;
+              const hydrateDeadline = Date.now() + 12_000;
+              while (Date.now() < hydrateDeadline) {
+                const bookmarkBtn = findTargetBookmarkBtn();
+                if (hasReactAttached(bookmarkBtn)) {
+                  hydrated = true;
+                  break;
+                }
+                await new Promise((r) => setTimeout(r, 250));
+              }
+
+              let accountId: string | null = null;
               const initState = (
                 window as unknown as {
                   __INITIAL_STATE__?: { session?: { user_id?: unknown } };
                 }
               ).__INITIAL_STATE__;
               if (typeof initState?.session?.user_id === 'string') {
-                return initState.session.user_id;
+                accountId = initState.session.user_id;
               }
-              const rootEl = document.getElementById('react-root');
-              if (rootEl) {
-                const fiberKey = Object.keys(rootEl).find(
-                  (k) => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'),
-                );
-                if (fiberKey) {
-                  let node = (rootEl as unknown as Record<string, unknown>)[fiberKey] as
-                    | {
-                        memoizedProps?: { store?: { getState?: () => unknown } };
-                        stateNode?: { store?: { getState?: () => unknown } };
-                        child?: unknown;
-                        sibling?: unknown;
+              if (!accountId) {
+                const rootEl = document.getElementById('react-root');
+                if (rootEl) {
+                  const fiberKey = Object.keys(rootEl).find(
+                    (k) => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'),
+                  );
+                  if (fiberKey) {
+                    let node = (rootEl as unknown as Record<string, unknown>)[fiberKey] as
+                      | {
+                          memoizedProps?: { store?: { getState?: () => unknown } };
+                          stateNode?: { store?: { getState?: () => unknown } };
+                          child?: unknown;
+                          sibling?: unknown;
+                        }
+                      | null
+                      | undefined;
+                    const queue: Array<typeof node> = node ? [node] : [];
+                    let visited = 0;
+                    while (queue.length > 0 && visited < 60) {
+                      visited += 1;
+                      node = queue.shift();
+                      if (!node || typeof node !== 'object') continue;
+                      const store = node.memoizedProps?.store ?? node.stateNode?.store;
+                      if (store && typeof store.getState === 'function') {
+                        const st = store.getState() as { session?: { user_id?: unknown } } | null;
+                        if (typeof st?.session?.user_id === 'string') {
+                          accountId = st.session.user_id;
+                          break;
+                        }
                       }
-                    | null
-                    | undefined;
-                  const queue: Array<typeof node> = node ? [node] : [];
-                  let visited = 0;
-                  while (queue.length > 0 && visited < 60) {
-                    visited += 1;
-                    node = queue.shift();
-                    if (!node || typeof node !== 'object') continue;
-                    const store = node.memoizedProps?.store ?? node.stateNode?.store;
-                    if (store && typeof store.getState === 'function') {
-                      const st = store.getState() as { session?: { user_id?: unknown } } | null;
-                      if (typeof st?.session?.user_id === 'string') {
-                        return st.session.user_id;
-                      }
+                      if (node.child) queue.push(node.child as typeof node);
+                      if (node.sibling && queue.length < 60) queue.push(node.sibling as typeof node);
                     }
-                    if (node.child) queue.push(node.child as typeof node);
-                    if (node.sibling && queue.length < 60) queue.push(node.sibling as typeof node);
                   }
                 }
               }
               // x-web Relay fallback: walk up from <article> / primaryColumn to RelayEnvironment RecordSource
-              const anchors = [
-                document.querySelector('article'),
-                document.querySelector('[data-testid="primaryColumn"]'),
-              ];
-              for (const anchor of anchors) {
-                if (!anchor) continue;
-                const fk = Object.keys(anchor).find((k) => k.startsWith('__reactFiber$'));
-                if (!fk) continue;
-                let cur = (anchor as unknown as Record<string, unknown>)[fk] as
-                  | {
-                      memoizedProps?: Record<string, unknown>;
-                      memoizedState?: { memoizedState?: unknown; next?: unknown } | null;
-                      return?: unknown;
+              if (!accountId) {
+                const anchors = [
+                  document.querySelector('article'),
+                  document.querySelector('[data-testid="primaryColumn"]'),
+                ];
+                for (const anchor of anchors) {
+                  if (!anchor || accountId) continue;
+                  const fk = Object.keys(anchor).find((k) => k.startsWith('__reactFiber$'));
+                  if (!fk) continue;
+                  let cur = (anchor as unknown as Record<string, unknown>)[fk] as
+                    | {
+                        memoizedProps?: Record<string, unknown>;
+                        memoizedState?: { memoizedState?: unknown; next?: unknown } | null;
+                        return?: unknown;
+                      }
+                    | null
+                    | undefined;
+                  for (let i = 0; i < 150 && cur && !accountId; i += 1) {
+                    const p = cur.memoizedProps;
+                    const pVal = p?.['value'] as Record<string, unknown> | undefined;
+                    const cands: unknown[] = [pVal, pVal?.['environment'], p?.['environment']];
+                    let st = cur.memoizedState;
+                    for (let j = 0; j < 6 && st; j += 1) {
+                      const ms = st.memoizedState as Record<string, unknown> | undefined;
+                      cands.push(ms, ms?.['environment'], ms?.['current']);
+                      st = st.next as typeof st;
                     }
-                  | null
-                  | undefined;
-                for (let i = 0; i < 150 && cur; i += 1) {
-                  const p = cur.memoizedProps;
-                  const pVal = p?.['value'] as Record<string, unknown> | undefined;
-                  const cands: unknown[] = [pVal, pVal?.['environment'], p?.['environment']];
-                  let st = cur.memoizedState;
-                  for (let j = 0; j < 6 && st; j += 1) {
-                    const ms = st.memoizedState as Record<string, unknown> | undefined;
-                    cands.push(ms, ms?.['environment'], ms?.['current']);
-                    st = st.next as typeof st;
-                  }
-                  for (const cand of cands) {
-                    const env = cand as
-                      | { getStore?: () => { getSource?: () => { toJSON?: () => Record<string, unknown> } } }
-                      | null
-                      | undefined;
-                    if (env && typeof env.getStore === 'function') {
-                      const src = env.getStore()?.getSource?.()?.toJSON?.();
-                      const root = src?.['client:root'] as Record<string, unknown> | undefined;
-                      const vRef = (root?.['viewer'] as { __ref?: string } | undefined)?.__ref;
-                      const viewer = vRef ? (src?.[vRef] as Record<string, unknown> | undefined) : undefined;
-                      const urRef = (viewer?.['user_results'] as { __ref?: string } | undefined)?.__ref;
-                      const ur = urRef ? (src?.[urRef] as Record<string, unknown> | undefined) : undefined;
-                      const resRef = (ur?.['result'] as { __ref?: string } | undefined)?.__ref;
-                      const res = resRef ? (src?.[resRef] as Record<string, unknown> | undefined) : undefined;
-                      if (typeof res?.['rest_id'] === 'string') {
-                        return res['rest_id'];
+                    for (const cand of cands) {
+                      const env = cand as
+                        | { getStore?: () => { getSource?: () => { toJSON?: () => Record<string, unknown> } } }
+                        | null
+                        | undefined;
+                      if (env && typeof env.getStore === 'function') {
+                        const src = env.getStore()?.getSource?.()?.toJSON?.();
+                        const root = src?.['client:root'] as Record<string, unknown> | undefined;
+                        const vRef = (root?.['viewer'] as { __ref?: string } | undefined)?.__ref;
+                        const viewer = vRef ? (src?.[vRef] as Record<string, unknown> | undefined) : undefined;
+                        const urRef = (viewer?.['user_results'] as { __ref?: string } | undefined)?.__ref;
+                        const ur = urRef ? (src?.[urRef] as Record<string, unknown> | undefined) : undefined;
+                        const resRef = (ur?.['result'] as { __ref?: string } | undefined)?.__ref;
+                        const res = resRef ? (src?.[resRef] as Record<string, unknown> | undefined) : undefined;
+                        if (typeof res?.['rest_id'] === 'string') {
+                          accountId = res['rest_id'];
+                          break;
+                        }
                       }
                     }
+                    cur = cur.return as typeof cur;
                   }
-                  cur = cur.return as typeof cur;
                 }
               }
-              return null;
+              return { accountId, hydrated };
             },
           });
-          const rawId = viewerResults[0]?.result;
-          if (typeof rawId === 'string') {
-            detectedAccountId = rawId;
+          const resObj = viewerResults[0]?.result as
+            | { accountId?: string | null; hydrated?: boolean }
+            | undefined;
+          if (typeof resObj?.accountId === 'string') {
+            detectedAccountId = resObj.accountId;
           }
+          reactHydrated = Boolean(resObj?.hydrated);
         } catch {
           detectedAccountId = null;
+          reactHydrated = false;
         }
 
         await chrome.scripting.executeScript({
@@ -707,7 +832,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
         });
         const results = await chrome.scripting.executeScript({
           target: { tabId },
-          func: (tid: string, expectedAcc: string, detectedAcc: string | null) => {
+          func: (
+            tid: string,
+            expectedAcc: string,
+            detectedAcc: string | null,
+            hydratedFlag: boolean,
+          ) => {
             const mod = (
               globalThis as unknown as {
                 __xbmUnbookmarkStep?: {
@@ -718,6 +848,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
                     opts?: {
                       expectedAccountId?: string | null;
                       detectedAccountId?: string | null;
+                      reactHydrated?: boolean;
                     },
                   ) => Promise<StepExecutionResult>;
                 };
@@ -732,10 +863,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
             }
             return mod.verifyAndClickUnbookmark(document, window.location.href, tid, {
               expectedAccountId: expectedAcc,
+              reactHydrated: hydratedFlag,
               ...(detectedAcc !== null ? { detectedAccountId: detectedAcc } : {}),
             });
           },
-          args: [tweetId, expectedAccountId, detectedAccountId],
+          args: [tweetId, expectedAccountId, detectedAccountId, reactHydrated],
         });
         const stepOutcome = results[0]?.result as StepExecutionResult | undefined;
         return (

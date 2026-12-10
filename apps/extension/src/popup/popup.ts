@@ -11,6 +11,7 @@ const proposalPreviewsEl = document.getElementById('proposal-previews');
 const btnRejectProposal = document.getElementById('btn-reject-proposal') as HTMLButtonElement | null;
 const btnConfirmProposal = document.getElementById('btn-confirm-proposal') as HTMLButtonElement | null;
 const feedbackEl = document.getElementById('feedback-msg');
+const isStandaloneWindow = new URLSearchParams(window.location.search).get('confirm') === '1';
 
 let currentState: ExtensionSessionState | null = null;
 
@@ -84,6 +85,9 @@ btnRejectProposal?.addEventListener('click', () => {
     .then(() => {
       setFeedback('Removal cancelled.');
       void refresh();
+      if (isStandaloneWindow) {
+        setTimeout(() => window.close(), 350);
+      }
     });
 });
 
@@ -95,6 +99,9 @@ btnConfirmProposal?.addEventListener('click', () => {
     .then((res: { ok?: boolean; code?: string }) => {
       if (res?.ok) {
         setFeedback('Confirmed. Removing bookmarks on X…');
+        if (isStandaloneWindow) {
+          setTimeout(() => window.close(), 450);
+        }
       } else {
         setFeedback(`Could not confirm removal (${res?.code ?? 'error'}).`);
       }

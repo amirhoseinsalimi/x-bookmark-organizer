@@ -273,4 +273,143 @@ describe('Native-UI Unbookmark Pre-Click Verification (FR-REM-006, TM-06)', () =
     );
     expect(res).toEqual({ kind: 'Succeeded' });
   });
+
+  it('disambiguates nested <article>, hidden duplicate <article>, and reply <article> referencing the focal tweet', async () => {
+    const doc = document.implementation.createHTMLDocument('X');
+
+    // Hidden offscreen cached route article outside/inside DOM
+    const hiddenWrapper = doc.createElement('div');
+    hiddenWrapper.setAttribute('aria-hidden', 'true');
+    const hiddenArt = doc.createElement('article');
+    const hiddenLink = doc.createElement('a');
+    hiddenLink.setAttribute('href', '/alice/status/1213531667337486336');
+    hiddenArt.appendChild(hiddenLink);
+    hiddenWrapper.appendChild(hiddenArt);
+    doc.body.appendChild(hiddenWrapper);
+
+    // Primary column with nested outer/inner <article> + a reply <article> linking back to focal tweet
+    const primary = doc.createElement('div');
+    primary.setAttribute('data-testid', 'primaryColumn');
+
+    const outerArt = doc.createElement('article');
+    const innerArt = doc.createElement('article');
+    innerArt.setAttribute('tabindex', '-1');
+    const focalLink = doc.createElement('a');
+    focalLink.setAttribute('href', '/alice/status/1213531667337486336');
+    const focalTime = doc.createElement('time');
+    focalLink.appendChild(focalTime);
+    const removeBtn = doc.createElement('button');
+    removeBtn.setAttribute('data-testid', 'removeBookmark');
+    const clickSpy = vi.fn(() => {
+      removeBtn.setAttribute('data-testid', 'bookmark');
+    });
+    removeBtn.addEventListener('click', clickSpy);
+    innerArt.appendChild(focalLink);
+    innerArt.appendChild(removeBtn);
+    outerArt.appendChild(innerArt);
+    primary.appendChild(outerArt);
+
+    // Reply article whose own <time> link is a different tweet ID, while body links to focal tweet
+    const replyArt = doc.createElement('article');
+    const replyTimeLink = doc.createElement('a');
+    replyTimeLink.setAttribute('href', '/bob/status/9999999999999999999');
+    replyTimeLink.appendChild(doc.createElement('time'));
+    const bodyRefLink = doc.createElement('a');
+    bodyRefLink.setAttribute('href', '/alice/status/1213531667337486336');
+    const replyBtn = doc.createElement('button');
+    replyBtn.setAttribute('data-testid', 'removeBookmark');
+    const replySpy = vi.fn();
+    replyBtn.addEventListener('click', replySpy);
+    replyArt.appendChild(replyTimeLink);
+    replyArt.appendChild(bodyRefLink);
+    replyArt.appendChild(replyBtn);
+    primary.appendChild(replyArt);
+
+    doc.body.appendChild(primary);
+
+    const res = await verifyAndClickUnbookmark(
+      doc,
+      'https://x.com/alice/status/1213531667337486336',
+      '1213531667337486336',
+      { waitMs: 5 },
+    );
+    expect(res).toEqual({ kind: 'Succeeded' });
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(replySpy).not.toHaveBeenCalled();
+  });
+
+  it('confirms unbookmark when X updates aria-label to plural Bookmarks count with aria-pressed="false"', async () => {
+    const doc = document.implementation.createHTMLDocument('X');
+    const article = doc.createElement('article');
+    const link = doc.createElement('a');
+    link.setAttribute('href', '/markdalgleish/status/1218986552069505024');
+    article.appendChild(link);
+
+    const btn = doc.createElement('button');
+    btn.setAttribute('aria-label', '242 Bookmarks');
+    btn.setAttribute('aria-pressed', 'true');
+    btn.addEventListener('click', () => {
+      btn.setAttribute('aria-label', '241 Bookmarks');
+      btn.setAttribute('aria-pressed', 'false');
+    });
+    article.appendChild(btn);
+    doc.body.appendChild(article);
+
+    const res = await verifyAndClickUnbookmark(
+      doc,
+      'https://x.com/markdalgleish/status/1218986552069505024',
+      '1218986552069505024',
+      { waitMs: 5 },
+    );
+    expect(res).toEqual({ kind: 'Succeeded' });
+  });
+
+  it('never clicks Like, Retweet/Repost, Reply, or Delete buttons and dispatches pointer+mouse+click on bookmark controls', async () => {
+    const doc = document.implementation.createHTMLDocument('X');
+    const article = doc.createElement('article');
+    const link = doc.createElement('a');
+    link.setAttribute('href', '/alice/status/1900099');
+    article.appendChild(link);
+
+    const forbiddenSpy = vi.fn();
+    for (const [testId, label] of [
+      ['like', '10 Likes. Like'],
+      ['retweet', '5 Reposts. Repost'],
+      ['reply', '2 Replies. Reply'],
+      ['delete', 'Delete'],
+    ] as const) {
+      const b = doc.createElement('button');
+      b.setAttribute('data-testid', testId);
+      b.setAttribute('aria-label', label);
+      b.setAttribute('aria-pressed', 'true');
+      b.addEventListener('click', forbiddenSpy);
+      article.appendChild(b);
+    }
+
+    const eventsFired: string[] = [];
+    const bookmarkBtn = doc.createElement('button');
+    bookmarkBtn.setAttribute('aria-label', '2 Bookmarks. Bookmarked');
+    bookmarkBtn.setAttribute('aria-pressed', 'true');
+    for (const evtName of ['mousedown', 'mouseup', 'click']) {
+      bookmarkBtn.addEventListener(evtName, () => {
+        eventsFired.push(evtName);
+        if (evtName === 'click') {
+          bookmarkBtn.setAttribute('aria-label', '1 Bookmark. Bookmark');
+          bookmarkBtn.setAttribute('aria-pressed', 'false');
+        }
+      });
+    }
+    article.appendChild(bookmarkBtn);
+    doc.body.appendChild(article);
+
+    const res = await verifyAndClickUnbookmark(
+      doc,
+      'https://x.com/alice/status/1900099',
+      '1900099',
+      { waitMs: 5 },
+    );
+    expect(res).toEqual({ kind: 'Succeeded' });
+    expect(forbiddenSpy).not.toHaveBeenCalled();
+    expect(eventsFired).toEqual(['mousedown', 'mouseup', 'click']);
+  });
 });

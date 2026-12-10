@@ -1,11 +1,29 @@
 import { Fragment, useMemo, useState } from 'react';
-import { sanitizeExternalUrl } from '@xbm/shared';
+import { buildCanonicalProfileUrl, sanitizeExternalUrl } from '@xbm/shared';
 
 export type TextLinkToken =
   | { type: 'text'; value: string }
-  | { type: 'link'; text: string; href: string };
+  | { type: 'link'; text: string; href: string }
+  | { type: 'hashtag'; text: string; tag: string };
 
-const URL_CANDIDATE_REGEX = /(?:https?:\/\/|(?<![@\w/.-])www\.)[^\s<>"'`]+/gi;
+const ENTITY_CANDIDATE_REGEX =
+  /(?:https?:\/\/|(?<![@\w/.-])www\.)[^\s<>"'`]+|(?<![@\w/.+-])@[A-Za-z0-9_]{1,15}(?![A-Za-z0-9_]|\/[A-Za-z0-9_])|(?<![#\p{L}\p{N}_/&])#(?=[\p{L}\p{N}_]*\p{L})[\p{L}\p{N}_]{1,100}(?![\p{L}\p{N}_])/giu;
+
+/**
+ * Appends a clicked #hashtag as plain text to the search query without duplicating
+ * an already-present identical token (case-insensitive).
+ */
+export function appendHashtagToSearchQuery(currentQuery: string, hashtag: string): string {
+  const normalized = hashtag.trim();
+  if (!normalized) return currentQuery;
+  const trimmedCurrent = currentQuery.trim();
+  if (!trimmedCurrent) return normalized;
+  const existingTokens = trimmedCurrent.toLowerCase().split(/\s+/);
+  if (existingTokens.includes(normalized.toLowerCase())) {
+    return currentQuery;
+  }
+  return `${trimmedCurrent} ${normalized}`;
+}
 
 const TRAILING_PUNCTUATION = new Set([
   '.',
@@ -70,8 +88,8 @@ function splitTrailingPunctuation(raw: string): { urlText: string; trailing: str
 }
 
 /**
- * Splits untrusted tweet text into safe plain-text and validated http(s) link tokens (NFR-SEC-001, NFR-SEC-002).
- * Any URL rejected by sanitizeExternalUrl remains plain inert text.
+ * Splits untrusted tweet text into safe plain-text, validated http(s) URLs, and @mention profile
+ * link tokens (NFR-SEC-001, NFR-SEC-002). Any URL rejected by sanitizeExternalUrl remains inert text.
  */
 export function tokenizeTextWithLinks(text: string): TextLinkToken[] {
   if (!text) return [];
@@ -89,8 +107,8 @@ export function tokenizeTextWithLinks(text: string): TextLinkToken[] {
     }
   };
 
-  URL_CANDIDATE_REGEX.lastIndex = 0;
-  let match = URL_CANDIDATE_REGEX.exec(text);
+  ENTITY_CANDIDATE_REGEX.lastIndex = 0;
+  let match = ENTITY_CANDIDATE_REGEX.exec(text);
   while (match !== null) {
     const matchIndex = match.index;
     const rawMatch = match[0];
@@ -99,19 +117,31 @@ export function tokenizeTextWithLinks(text: string): TextLinkToken[] {
       pushText(text.slice(cursor, matchIndex));
     }
 
-    const { urlText, trailing } = splitTrailingPunctuation(rawMatch);
-    const candidateHref = /^https?:\/\//i.test(urlText) ? urlText : `https://${urlText}`;
-    const safeHref = urlText.length > 0 ? sanitizeExternalUrl(candidateHref) : null;
-
-    if (safeHref) {
-      tokens.push({ type: 'link', text: urlText, href: safeHref });
-      pushText(trailing);
+    if (rawMatch.startsWith('@')) {
+      const username = rawMatch.slice(1);
+      const profileHref = buildCanonicalProfileUrl(username);
+      if (profileHref) {
+        tokens.push({ type: 'link', text: rawMatch, href: profileHref });
+      } else {
+        pushText(rawMatch);
+      }
+    } else if (rawMatch.startsWith('#')) {
+      tokens.push({ type: 'hashtag', text: rawMatch, tag: rawMatch.slice(1) });
     } else {
-      pushText(rawMatch);
+      const { urlText, trailing } = splitTrailingPunctuation(rawMatch);
+      const candidateHref = /^https?:\/\//i.test(urlText) ? urlText : `https://${urlText}`;
+      const safeHref = urlText.length > 0 ? sanitizeExternalUrl(candidateHref) : null;
+
+      if (safeHref) {
+        tokens.push({ type: 'link', text: urlText, href: safeHref });
+        pushText(trailing);
+      } else {
+        pushText(rawMatch);
+      }
     }
 
     cursor = matchIndex + rawMatch.length;
-    match = URL_CANDIDATE_REGEX.exec(text);
+    match = ENTITY_CANDIDATE_REGEX.exec(text);
   }
 
   if (cursor < text.length) {
@@ -123,9 +153,10 @@ export function tokenizeTextWithLinks(text: string): TextLinkToken[] {
 
 export interface RichTweetTextProps {
   text: string;
+  onHashtagClick?: (hashtag: string) => void;
 }
 
-export function RichTweetText({ text }: RichTweetTextProps) {
+export function RichTweetText({ text, onHashtagClick }: RichTweetTextProps) {
   const tokens = tokenizeTextWithLinks(text);
 
   return (
@@ -142,6 +173,19 @@ export function RichTweetText({ text }: RichTweetTextProps) {
           >
             {token.text}
           </a>
+        ) : token.type === 'hashtag' && onHashtagClick ? (
+          <button
+            key={`${token.text}-${idx}`}
+            type="button"
+            dir="auto"
+            title={`Add ${token.text} to search`}
+            onClick={() => onHashtagClick(token.text)}
+            className="inline border-0 bg-transparent p-0 font-[inherit] text-[inherit] leading-[inherit] text-[var(--x-accent-text)] underline decoration-[var(--x-accent-text)]/50 underline-offset-2 transition-colors [overflow-wrap:anywhere] hover:text-[var(--x-accent-hover)] hover:decoration-current focus-visible:rounded-sm cursor-pointer"
+          >
+            {token.text}
+          </button>
+        ) : token.type === 'hashtag' ? (
+          <Fragment key={idx}>{token.text}</Fragment>
         ) : (
           <Fragment key={idx}>{token.value}</Fragment>
         ),
@@ -203,13 +247,13 @@ export function collapseTweetText(
     cutoff = maxChars;
   }
 
-  // Never slice a URL token in half: back up before any link straddling the cutoff
+  // Never slice a URL, @mention, or #hashtag token in half: back up before any entity straddling the cutoff
   const tokens = tokenizeTextWithLinks(text);
   let pos = 0;
   for (const tok of tokens) {
-    const len = tok.type === 'link' ? tok.text.length : tok.value.length;
+    const len = tok.type === 'text' ? tok.value.length : tok.text.length;
     const end = pos + len;
-    if (tok.type === 'link' && pos < cutoff && end > cutoff) {
+    if (tok.type !== 'text' && pos < cutoff && end > cutoff) {
       cutoff = pos;
       break;
     }
@@ -247,6 +291,7 @@ export interface CollapsibleTweetTextProps {
   toggleContextLabel: string;
   maxChars?: number;
   maxLines?: number;
+  onHashtagClick?: (hashtag: string) => void;
 }
 
 export function CollapsibleTweetText({
@@ -255,6 +300,7 @@ export function CollapsibleTweetText({
   toggleContextLabel,
   maxChars = 280,
   maxLines = 7,
+  onHashtagClick,
 }: CollapsibleTweetTextProps) {
   const [expanded, setExpanded] = useState(false);
 
@@ -268,7 +314,10 @@ export function CollapsibleTweetText({
   return (
     <div className="flex flex-col items-start">
       <p dir="auto" className={paragraphClassName}>
-        <RichTweetText text={displayedText} />
+        <RichTweetText
+          text={displayedText}
+          {...(onHashtagClick ? { onHashtagClick } : {})}
+        />
       </p>
       {collapsed.isTruncated && (
         <button

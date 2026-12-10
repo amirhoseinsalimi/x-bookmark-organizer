@@ -15,7 +15,7 @@ import { APP_VERSION } from '../../version.ts';
 import { ImportExportPanel } from '../backup/ImportExportPanel.tsx';
 import { BatchToolbar } from '../batch/BatchToolbar.tsx';
 import { BookmarkList } from '../bookmarks/BookmarkList.tsx';
-import { RichTweetText } from '../bookmarks/RichTweetText.tsx';
+import { appendHashtagToSearchQuery, RichTweetText } from '../bookmarks/RichTweetText.tsx';
 import { ConfirmAlertDialog } from '../common/ConfirmAlertDialog.tsx';
 import { countActiveFilterDimensions, FilterDock } from '../filters/FilterDock.tsx';
 import { StagedRemovalView } from '../removal/StagedRemovalView.tsx';
@@ -162,6 +162,13 @@ export function AppShellLayout() {
     { value: 'Staged', label: 'Staged', count: stagedCount },
     { value: 'Unavailable', label: 'Unavailable', count: unavailableCount },
   ];
+
+  const handleHashtagClick = (hashtag: string) => {
+    setFilterDockCollapsed(false);
+    setCriteria({
+      searchQuery: appendHashtagToSearchQuery(criteria.searchQuery, hashtag),
+    });
+  };
 
   return (
     <>
@@ -582,6 +589,7 @@ export function AppShellLayout() {
             <BookmarkList
               summaryHeadingRef={summaryHeadingRef}
               onOpenSyncModal={() => setSyncModalOpen(true)}
+              onHashtagClick={handleHashtagClick}
             />
           </main>
         </div>
