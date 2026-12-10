@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - Highlighted `@username` mentions inside tweets as clickable links opening the X profile in a new tab.
 - Highlighted `#hashtags` inside tweets as clickable text that adds the hashtag to the top search field.
+- Added X/Vim-style keyboard shortcuts (`?` help modal, `j`/`k` navigation, `g` chord navigation, `x` select, `t` tag, `d` stage, `o` expand photo/play video, `v` open on X, `f` filters, `p` Privacy Mode, `Shift+T` cycle theme, `.` Quick Sync, `z` undo, plus media viewer playback shortcuts) with discoverable shortcut hints.
 
 ### Fixed
 - Made extension bridge response and event parsing forward-compatible with newer extension versions by stripping unknown optional fields instead of rejecting them.

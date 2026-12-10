@@ -15,6 +15,7 @@ import { BookmarkCard } from './BookmarkCard.tsx';
 
 export interface BookmarkListProps {
   summaryHeadingRef?: RefObject<HTMLHeadingElement | null>;
+  focusedTweetId?: string | null;
   onOpenSyncModal: () => void;
   onHashtagClick?: (hashtag: string) => void;
 }
@@ -35,6 +36,7 @@ function buildPageNumbers(current: number, total: number): (number | 'ellipsis')
 
 export function BookmarkList({
   summaryHeadingRef: externalHeadingRef,
+  focusedTweetId = null,
   onOpenSyncModal,
   onHashtagClick,
 }: BookmarkListProps) {
@@ -141,6 +143,32 @@ export function BookmarkList({
     useFlushSync: false,
   });
 
+  // Scroll keyboard-focused bookmark card into view (works in both virtualized and paginated modes)
+  useEffect(() => {
+    if (!focusedTweetId) return;
+    const idx = visibleSlice.findIndex((item) => item.bookmark.tweetId === focusedTweetId);
+    if (idx === -1) return;
+    if (isVirtualized) {
+      virtualizer.scrollToIndex(idx, { align: 'auto' });
+    }
+    const rafId =
+      typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame(() => {
+            const el = document.querySelector<HTMLElement>(
+              `[data-tweet-id="${focusedTweetId}"]`,
+            );
+            if (el && typeof el.scrollIntoView === 'function') {
+              el.scrollIntoView({ block: 'nearest' });
+            }
+          })
+        : null;
+    return () => {
+      if (rafId !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [focusedTweetId, isVirtualized, visibleSlice, virtualizer]);
+
   // Infinite scroll triggers cleanly from the single page window scrollbar
   useEffect(() => {
     if (!isInfinite || visibleSlice.length >= filteredItems.length) return;
@@ -175,6 +203,7 @@ export function BookmarkList({
       allTags={tags}
       tagById={tagById}
       selected={selectedTweetIds.has(item.bookmark.tweetId)}
+      keyboardFocused={focusedTweetId === item.bookmark.tweetId}
       privacyMode={preferences.privacyMode}
       onToggleSelect={toggleSelect}
       onToggleTag={toggleBookmarkTag}

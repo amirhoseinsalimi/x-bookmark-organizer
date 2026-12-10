@@ -33,6 +33,7 @@ export function MediaGallerySlider({
   const [brokenMediaUrls, setBrokenMediaUrls] = useState<Set<string>>(() => new Set());
   const [expandedAltIndex, setExpandedAltIndex] = useState<number | null>(null);
   const touchStartX = useRef<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const total = media.length;
   const clampedIndex = Math.min(activeIndex, Math.max(0, total - 1));
@@ -55,16 +56,28 @@ export function MediaGallerySlider({
     }
   }, [activeIndex, total]);
 
-  // Keyboard navigation while full-screen lightbox is open
+  // Keyboard navigation & video playback controls while full-screen lightbox is open
   useEffect(() => {
-    if (!lightboxOpen || !hasMultiple) return;
+    if (!lightboxOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowLeft') {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (hasMultiple && (event.key === 'ArrowLeft' || key === 'h')) {
         event.preventDefault();
         goPrev();
-      } else if (event.key === 'ArrowRight') {
+      } else if (hasMultiple && (event.key === 'ArrowRight' || key === 'l')) {
         event.preventDefault();
         goNext();
+      } else if (event.key === ' ' && videoRef.current) {
+        event.preventDefault();
+        if (videoRef.current.paused) {
+          void videoRef.current.play().catch(() => {});
+        } else {
+          videoRef.current.pause();
+        }
+      } else if (key === 'm' && videoRef.current) {
+        event.preventDefault();
+        videoRef.current.muted = !videoRef.current.muted;
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -164,6 +177,7 @@ export function MediaGallerySlider({
                     <button
                       type="button"
                       tabIndex={isActive ? 0 : -1}
+                      data-media-expand-trigger={isActive ? tweetId : undefined}
                       aria-label={`Open media ${idx + 1} of ${total} in full screen for bookmark by ${safeIdentity}`}
                       onClick={() => {
                         setActiveIndex(idx);
@@ -361,9 +375,11 @@ export function MediaGallerySlider({
               {activeMedia && activeMedia.type === 'video' && activeIsDirectVideo && activeVideoSrc ? (
                 // eslint-disable-next-line jsx-a11y/media-has-caption -- X bookmark MP4 streams do not include caption tracks
                 <video
+                  ref={videoRef}
                   key={activeVideoSrc}
                   src={activeVideoSrc}
                   poster={activeImgSrc ?? undefined}
+                  autoPlay
                   controls
                   playsInline
                   className="pointer-events-auto max-h-[80vh] max-w-[90vw] rounded-xl bg-black shadow-2xl"

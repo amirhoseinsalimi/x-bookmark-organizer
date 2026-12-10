@@ -14,6 +14,7 @@ import type {
 import { MAX_IMPORT_BYTES } from '@xbm/shared';
 import { runWcagAudit } from '../../../../tests/setup/axe-helper.ts';
 import { App } from '../App.tsx';
+import { APP_VERSION } from '../version.ts';
 import { IndexedDbBookmarkRepository } from '../storage/indexeddb-repository.ts';
 
 let dbSeq = 0;
@@ -368,7 +369,7 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
 
     // Active loading indicator inside Sync modal & visible App + Extension version badges
     const syncDialog = screen.getByRole('dialog');
-    expect(within(syncDialog).getByText('App v1.0.0')).toBeInTheDocument();
+    expect(within(syncDialog).getByText(`App v${APP_VERSION}`)).toBeInTheDocument();
     expect(within(syncDialog).getByText('Extension v1.0.0')).toBeInTheDocument();
     expect(await within(syncDialog).findByText(/Syncing bookmarks…/)).toBeInTheDocument();
 
@@ -453,5 +454,86 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
     // Clicking another hashtag appends it as plain text
     await user.click(screen.getByRole('button', { name: '#Compilers' }));
     expect(searchBox).toHaveValue('#TypeScript #Compilers');
+  });
+
+  it('supports Vim/X keyboard shortcuts (?, j/k, x, d, t, p, f, and g-chords) without hijacking typing', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    await repo.commitCapturePage(
+      { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
+      [
+        makeBookmark('1900001', { text: 'First shortcut tweet' }),
+        makeBookmark('1900002', { text: 'Second shortcut tweet' }),
+      ],
+      '2026-08-01T00:00:00.000Z',
+    );
+    await repo.createTag('101', 'vim', 'blue');
+
+    const { container } = renderApp(repo);
+    await waitFor(() => expect(screen.getByText(/Showing 1–2 of 2 bookmarks/)).toBeInTheDocument());
+
+    // ? opens Keyboard Shortcuts modal, ? again closes it
+    await user.keyboard('?');
+    expect(await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeInTheDocument();
+    await user.keyboard('?');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // j focuses first post, j again focuses second post, k moves back to first
+    await user.keyboard('j');
+    expect(container.querySelector('[data-tweet-id="1900001"]')).toHaveAttribute(
+      'data-keyboard-focused',
+      'true',
+    );
+    await user.keyboard('j');
+    expect(container.querySelector('[data-tweet-id="1900002"]')).toHaveAttribute(
+      'data-keyboard-focused',
+      'true',
+    );
+    await user.keyboard('k');
+    expect(container.querySelector('[data-tweet-id="1900001"]')).toHaveAttribute(
+      'data-keyboard-focused',
+      'true',
+    );
+
+    // x selects focused bookmark, d stages it for removal
+    await user.keyboard('x');
+    expect(container.querySelector('[data-tweet-id="1900001"]')).toHaveAttribute(
+      'data-selected',
+      'true',
+    );
+    await user.keyboard('d');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Staged (1)' })).toBeInTheDocument());
+
+    // t opens Assign tags popover for the focused bookmark
+    await user.keyboard('t');
+    expect(await screen.findByRole('searchbox', { name: 'Search tags' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    // p toggles Privacy Mode
+    const privacySwitch = screen.getByRole('switch', { name: 'Privacy Mode' });
+    expect(privacySwitch).toHaveAttribute('aria-checked', 'false');
+    await user.keyboard('p');
+    await waitFor(() => expect(privacySwitch).toHaveAttribute('aria-checked', 'true'));
+
+    // Shift+T cycles theme (Auto -> Light -> Dark)
+    const lightBtn = screen.getByRole('button', { name: 'light' });
+    expect(lightBtn).toHaveAttribute('aria-pressed', 'false');
+    await user.keyboard('{Shift>}T{/Shift}');
+    await waitFor(() => expect(lightBtn).toHaveAttribute('aria-pressed', 'true'));
+    const darkBtn = screen.getByRole('button', { name: 'dark' });
+    await user.keyboard('{Shift>}T{/Shift}');
+    await waitFor(() => expect(darkBtn).toHaveAttribute('aria-pressed', 'true'));
+
+    // g then s opens Staged for Removal modal
+    await user.keyboard('gs');
+    expect(await screen.findByRole('dialog', { name: /Staged for Removal/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    // Shortcuts do NOT fire while typing in search input
+    const searchBox = screen.getByRole('searchbox', { name: 'Search bookmarks' });
+    await user.click(searchBox);
+    await user.type(searchBox, 'jp?');
+    expect(searchBox).toHaveValue('jp?');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

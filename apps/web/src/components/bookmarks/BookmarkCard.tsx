@@ -22,6 +22,7 @@ export interface BookmarkCardProps {
   allTags: readonly TagEntity[];
   tagById: ReadonlyMap<string, TagEntity>;
   selected: boolean;
+  keyboardFocused?: boolean;
   privacyMode: boolean;
   onToggleSelect: (tweetId: string) => void;
   onToggleTag: (tweetId: string, tagId: string, assign: boolean) => Promise<void>;
@@ -46,6 +47,7 @@ export function BookmarkCard({
   allTags,
   tagById,
   selected,
+  keyboardFocused = false,
   privacyMode,
   onToggleSelect,
   onToggleTag,
@@ -94,11 +96,15 @@ export function BookmarkCard({
   return (
     <article
       aria-labelledby={headingId}
+      data-tweet-id={bookmark.tweetId}
       data-selected={selected ? 'true' : undefined}
+      data-keyboard-focused={keyboardFocused ? 'true' : undefined}
       className={cn(
         'group border-b border-[var(--x-border)] bg-[var(--x-bg)] px-4 py-3 text-[var(--x-text)] transition-colors duration-150 break-words hover:bg-[var(--x-feed-hover)]',
         selected &&
           'bg-[color-mix(in_srgb,var(--x-accent)_10%,var(--x-bg))] shadow-[inset_3px_0_0_var(--x-accent)]',
+        keyboardFocused &&
+          'ring-2 ring-inset ring-[var(--x-accent)]/75 bg-[color-mix(in_srgb,var(--x-accent)_6%,var(--x-bg))]',
       )}
     >
       {bookmark.repostContext && (
@@ -354,6 +360,7 @@ export function BookmarkCard({
             <div className="flex flex-wrap items-center gap-1">
               <TagPicker
                 triggerLabel={`Edit tags for bookmark by ${safeIdentity}`}
+                triggerDataTweetId={bookmark.tweetId}
                 allTags={allTags}
                 assignedTagIds={assignedTagIds}
                 onToggleTag={(tagId, assign) => onToggleTag(bookmark.tweetId, tagId, assign)}

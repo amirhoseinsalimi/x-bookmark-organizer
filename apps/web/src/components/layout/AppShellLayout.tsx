@@ -3,12 +3,18 @@ import {
   Bookmark,
   Download,
   Filter,
+  Keyboard,
   Loader2,
   RefreshCw,
   Tag,
   Trash2,
 } from 'lucide-react';
-import type { StatusFilterOption, ThemePreference } from '@xbm/shared';
+import {
+  buildCanonicalTweetUrl,
+  paginateItems,
+  type StatusFilterOption,
+  type ThemePreference,
+} from '@xbm/shared';
 import { isBackupStale } from '../../storage/indexeddb-repository.ts';
 import { useWorkspaceActions, useWorkspaceState } from '../../state/workspace-context.tsx';
 import { APP_VERSION } from '../../version.ts';
@@ -17,6 +23,7 @@ import { BatchToolbar } from '../batch/BatchToolbar.tsx';
 import { BookmarkList } from '../bookmarks/BookmarkList.tsx';
 import { appendHashtagToSearchQuery, RichTweetText } from '../bookmarks/RichTweetText.tsx';
 import { ConfirmAlertDialog } from '../common/ConfirmAlertDialog.tsx';
+import { KeyboardShortcutsModal } from '../common/KeyboardShortcutsModal.tsx';
 import { countActiveFilterDimensions, FilterDock } from '../filters/FilterDock.tsx';
 import { StagedRemovalView } from '../removal/StagedRemovalView.tsx';
 import { SyncPanel } from '../sync/SyncPanel.tsx';
@@ -40,14 +47,26 @@ function applyDocumentColorScheme(theme: ThemePreference): void {
   document.documentElement.style.colorScheme = resolved;
 }
 
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"]'));
+}
+
 export function AppShellLayout() {
   const {
     accounts,
     activeAccountId,
     bookmarks,
+    filteredItems,
     tags,
     criteria,
     preferences,
+    page,
+    infiniteLoadedCount,
+    lastBatchUndo,
     stagedCount,
     unavailableCount,
     extensionConnected,
@@ -66,6 +85,11 @@ export function AppShellLayout() {
     setPrivacyMode,
     deleteUnavailableLocally,
     setCriteria,
+    loadMoreInfinite,
+    toggleSelect,
+    toggleStageForRemoval,
+    undoLastBatch,
+    startCapture,
     stopActiveJob,
     clearAlert,
   } = useWorkspaceActions();
@@ -73,13 +97,17 @@ export function AppShellLayout() {
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const summaryHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const pendingGChordRef = useRef(false);
+  const gChordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [tagsModalOpen, setTagsModalOpen] = useState(false);
   const [stagedModalOpen, setStagedModalOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [cleanupDialogOpen, setCleanupDialogOpen] = useState(false);
   const [filterDockCollapsed, setFilterDockCollapsed] = useState(false);
+  const [focusedTweetId, setFocusedTweetId] = useState<string | null>(null);
 
   // Sync theme & live OS prefers-color-scheme changes (FR-APP-001, QA m-02)
   useEffect(() => {
@@ -103,6 +131,7 @@ export function AppShellLayout() {
     stagedModalOpen ||
     syncModalOpen ||
     backupModalOpen ||
+    shortcutsModalOpen ||
     cleanupDialogOpen ||
     accountMismatchPrompt !== null;
 
@@ -118,28 +147,267 @@ export function AppShellLayout() {
     }
   }, [anyModalOpen]);
 
-  // Global keyboard shortcuts: / and Ctrl+K focus in-app search (FR-BRW-002)
+  const visibleSlice = useMemo(() => {
+    if (preferences.browseMode === 'infinite') {
+      return filteredItems.slice(0, Math.min(filteredItems.length, infiniteLoadedCount));
+    }
+    return paginateItems(filteredItems, page, preferences.pageSize).items;
+  }, [filteredItems, infiniteLoadedCount, page, preferences.browseMode, preferences.pageSize]);
+
+  // Clear keyboard focus if the focused tweet leaves the visible slice
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (anyModalOpen) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setFilterDockCollapsed(false);
-        searchInputRef.current?.focus();
-      } else if (
-        event.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA' &&
-        document.activeElement?.tagName !== 'SELECT'
-      ) {
-        event.preventDefault();
-        setFilterDockCollapsed(false);
-        searchInputRef.current?.focus();
+    if (focusedTweetId && !visibleSlice.some((item) => item.bookmark.tweetId === focusedTweetId)) {
+      setFocusedTweetId(null);
+    }
+  }, [focusedTweetId, visibleSlice]);
+
+  const isCapturing = captureJob?.status === 'running';
+  const isSyncBusy = startingCapture || isCapturing;
+
+  // Global X/Vim-style keyboard shortcuts (FR-BRW-002)
+  useEffect(() => {
+    const clearGChord = () => {
+      pendingGChordRef.current = false;
+      if (gChordTimerRef.current !== null) {
+        clearTimeout(gChordTimerRef.current);
+        gChordTimerRef.current = null;
       }
     };
+
+    const hasOpenOverlay = () =>
+      anyModalOpen ||
+      Boolean(
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]',
+        ),
+      );
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if (anyModalOpen) return;
+        event.preventDefault();
+        clearGChord();
+        setFilterDockCollapsed(false);
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (isTypingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+
+      // ? toggles the Keyboard Shortcuts help modal
+      if (event.key === '?') {
+        if (shortcutsModalOpen) {
+          event.preventDefault();
+          clearGChord();
+          setShortcutsModalOpen(false);
+          return;
+        }
+        if (!hasOpenOverlay()) {
+          event.preventDefault();
+          clearGChord();
+          setShortcutsModalOpen(true);
+        }
+        return;
+      }
+
+      if (hasOpenOverlay()) {
+        clearGChord();
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        clearGChord();
+        if (focusedTweetId !== null) {
+          setFocusedTweetId(null);
+        }
+        return;
+      }
+
+      const lowerKey = event.key.toLowerCase();
+
+      // Handle second key of "g <key>" navigation chord
+      if (pendingGChordRef.current) {
+        clearGChord();
+        if (event.shiftKey) return;
+        if (lowerKey === 'b') {
+          event.preventDefault();
+          setCriteria({ statusFilter: 'all' });
+        } else if (lowerKey === 'a') {
+          event.preventDefault();
+          setCriteria({ statusFilter: 'Active' });
+        } else if (lowerKey === 's') {
+          event.preventDefault();
+          setStagedModalOpen(true);
+        } else if (lowerKey === 't') {
+          event.preventDefault();
+          setTagsModalOpen(true);
+        } else if (lowerKey === 'y') {
+          event.preventDefault();
+          setSyncModalOpen(true);
+        } else if (lowerKey === 'e') {
+          event.preventDefault();
+          setBackupModalOpen(true);
+        }
+        return;
+      }
+
+      if (event.shiftKey) {
+        if (lowerKey === 't') {
+          event.preventDefault();
+          const nextTheme: ThemePreference =
+            preferences.theme === 'system'
+              ? 'light'
+              : preferences.theme === 'light'
+                ? 'dark'
+                : 'system';
+          void setTheme(nextTheme);
+        }
+        return;
+      }
+
+      if (lowerKey === 'g') {
+        pendingGChordRef.current = true;
+        gChordTimerRef.current = setTimeout(() => {
+          pendingGChordRef.current = false;
+          gChordTimerRef.current = null;
+        }, 1000);
+        return;
+      }
+
+      if (event.key === '/') {
+        event.preventDefault();
+        setFilterDockCollapsed(false);
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (lowerKey === 'f') {
+        event.preventDefault();
+        setFilterDockCollapsed((v) => !v);
+        return;
+      }
+
+      if (lowerKey === 'p') {
+        event.preventDefault();
+        void setPrivacyMode(!preferences.privacyMode);
+        return;
+      }
+
+      if (event.key === '.') {
+        event.preventDefault();
+        if (extensionConnected && !isSyncBusy) {
+          void startCapture('quick_sync');
+        } else {
+          setSyncModalOpen(true);
+        }
+        return;
+      }
+
+      if (lowerKey === 'z') {
+        if (lastBatchUndo) {
+          event.preventDefault();
+          void undoLastBatch();
+        }
+        return;
+      }
+
+      if (lowerKey === 'j' || lowerKey === 'k') {
+        if (visibleSlice.length === 0) return;
+        event.preventDefault();
+        const curIdx = focusedTweetId
+          ? visibleSlice.findIndex((item) => item.bookmark.tweetId === focusedTweetId)
+          : -1;
+        let nextIdx: number;
+        if (lowerKey === 'j') {
+          nextIdx = curIdx === -1 ? 0 : Math.min(visibleSlice.length - 1, curIdx + 1);
+          if (
+            preferences.browseMode === 'infinite' &&
+            nextIdx >= visibleSlice.length - 3 &&
+            visibleSlice.length < filteredItems.length
+          ) {
+            loadMoreInfinite();
+          }
+        } else {
+          nextIdx = curIdx <= 0 ? 0 : curIdx - 1;
+        }
+        const nextItem = visibleSlice[nextIdx];
+        if (nextItem) {
+          setFocusedTweetId(nextItem.bookmark.tweetId);
+        }
+        return;
+      }
+
+      // Focused bookmark actions
+      if (!focusedTweetId) return;
+      const focusedItem = visibleSlice.find((item) => item.bookmark.tweetId === focusedTweetId);
+      if (!focusedItem) return;
+
+      if (lowerKey === 'x') {
+        event.preventDefault();
+        toggleSelect(focusedTweetId);
+      } else if (lowerKey === 'd') {
+        event.preventDefault();
+        const isStaged = Boolean(focusedItem.annotation?.stagedForRemoval);
+        void toggleStageForRemoval(focusedTweetId, !isStaged);
+      } else if (lowerKey === 't') {
+        event.preventDefault();
+        const trigger = document.querySelector<HTMLButtonElement>(
+          `[data-tag-picker-trigger="${focusedTweetId}"]`,
+        );
+        trigger?.click();
+      } else if (lowerKey === 'o') {
+        event.preventDefault();
+        const mediaTrigger = document.querySelector<HTMLButtonElement>(
+          `[data-media-expand-trigger="${focusedTweetId}"]`,
+        );
+        if (mediaTrigger) {
+          mediaTrigger.click();
+        } else {
+          const loadMediaBtn = document.querySelector<HTMLButtonElement>(
+            `[data-tweet-id="${focusedTweetId}"] button[aria-label^="Load media for bookmark"]`,
+          );
+          loadMediaBtn?.click();
+        }
+      } else if (lowerKey === 'v') {
+        event.preventDefault();
+        const url = buildCanonicalTweetUrl(
+          focusedItem.bookmark.tweetId,
+          focusedItem.bookmark.authorUsername,
+        );
+        if (url) {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [anyModalOpen]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      clearGChord();
+    };
+  }, [
+    anyModalOpen,
+    shortcutsModalOpen,
+    focusedTweetId,
+    visibleSlice,
+    filteredItems.length,
+    preferences.browseMode,
+    preferences.privacyMode,
+    preferences.theme,
+    extensionConnected,
+    isSyncBusy,
+    lastBatchUndo,
+    setCriteria,
+    setPrivacyMode,
+    setTheme,
+    startCapture,
+    undoLastBatch,
+    loadMoreInfinite,
+    toggleSelect,
+    toggleStageForRemoval,
+  ]);
 
   const activeAccount = accounts.find((a) => a.accountId === activeAccountId) ?? null;
   const backupStale = isBackupStale(
@@ -153,8 +421,6 @@ export function AppShellLayout() {
   );
 
   const activeFilterCount = countActiveFilterDimensions(criteria);
-  const isCapturing = captureJob?.status === 'running';
-  const isSyncBusy = startingCapture || isCapturing;
 
   const statusTabs: readonly { value: StatusFilterOption; label: string; count: number }[] = [
     { value: 'all', label: 'All', count: bookmarks.length },
@@ -391,6 +657,21 @@ export function AppShellLayout() {
                   ))}
                 </div>
               </div>
+
+              {/* Keyboard Shortcuts Hint */}
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(true)}
+                className="flex w-full items-center justify-between gap-2 rounded-xl px-1 py-0.5 text-xs font-medium text-[var(--x-secondary)] transition-colors hover:text-[var(--x-text)] cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Keyboard className="h-3.5 w-3.5 text-[var(--x-muted)]" aria-hidden="true" />
+                  <span>Shortcuts</span>
+                </span>
+                <kbd className="inline-flex min-w-5 items-center justify-center rounded border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--x-muted)]">
+                  ?
+                </kbd>
+              </button>
             </div>
 
             {/* Bottom Account Workspace Pill */}
@@ -462,20 +743,33 @@ export function AppShellLayout() {
                 )}
               </div>
 
-              <button
-                type="button"
-                aria-expanded={!filterDockCollapsed}
-                onClick={() => setFilterDockCollapsed((v) => !v)}
-                className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer',
-                  activeFilterCount > 0
-                    ? 'border-[var(--x-accent)]/60 bg-[var(--x-accent-soft)] text-[var(--x-accent-text)]'
-                    : 'border-[var(--x-border-strong)] bg-[var(--x-surface)] text-[var(--x-text)] hover:bg-[var(--x-surface-hover)]',
-                )}
-              >
-                <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Keyboard shortcuts"
+                  title="Keyboard shortcuts (?)"
+                  onClick={() => setShortcutsModalOpen(true)}
+                  className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--x-border-strong)] bg-[var(--x-surface)] px-2.5 text-xs font-semibold text-[var(--x-muted)] transition-colors hover:bg-[var(--x-surface-hover)] hover:text-[var(--x-text)] cursor-pointer"
+                >
+                  <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+                  <kbd className="font-mono text-[11px] font-bold">?</kbd>
+                </button>
+
+                <button
+                  type="button"
+                  aria-expanded={!filterDockCollapsed}
+                  onClick={() => setFilterDockCollapsed((v) => !v)}
+                  className={cn(
+                    'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer',
+                    activeFilterCount > 0
+                      ? 'border-[var(--x-accent)]/60 bg-[var(--x-accent-soft)] text-[var(--x-accent-text)]'
+                      : 'border-[var(--x-border-strong)] bg-[var(--x-surface)] text-[var(--x-text)] hover:bg-[var(--x-surface-hover)]',
+                  )}
+                >
+                  <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}</span>
+                </button>
+              </div>
             </div>
 
             {/* X-style Underlined Status Tabs */}
@@ -588,6 +882,7 @@ export function AppShellLayout() {
             <BatchToolbar onOpenStagedModal={() => setStagedModalOpen(true)} />
             <BookmarkList
               summaryHeadingRef={summaryHeadingRef}
+              focusedTweetId={focusedTweetId}
               onOpenSyncModal={() => setSyncModalOpen(true)}
               onHashtagClick={handleHashtagClick}
             />
@@ -605,6 +900,10 @@ export function AppShellLayout() {
       <ImportExportPanel
         opened={backupModalOpen}
         onClose={() => setBackupModalOpen(false)}
+      />
+      <KeyboardShortcutsModal
+        opened={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
       />
 
       <ConfirmAlertDialog

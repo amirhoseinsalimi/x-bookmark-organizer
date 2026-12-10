@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/Popover.tsx';
 
 export interface TagPickerProps {
   triggerLabel: string;
+  triggerDataTweetId?: string;
   allTags: readonly TagEntity[];
   assignedTagIds: readonly string[];
   onToggleTag: (tagId: string, assign: boolean) => Promise<void>;
@@ -15,6 +16,7 @@ export interface TagPickerProps {
 
 export function TagPicker({
   triggerLabel,
+  triggerDataTweetId,
   allTags,
   assignedTagIds,
   onToggleTag,
@@ -69,6 +71,7 @@ export function TagPicker({
         <button
           type="button"
           aria-label={triggerLabel}
+          data-tag-picker-trigger={triggerDataTweetId}
           className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-[var(--x-muted)] transition-colors hover:bg-[var(--x-accent-soft)] hover:text-[var(--x-accent-text)] cursor-pointer"
         >
           <Tag className="h-4 w-4" aria-hidden="true" />
