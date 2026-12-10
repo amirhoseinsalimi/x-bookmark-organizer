@@ -6,6 +6,7 @@ import {
   type BookmarkRecord,
   type BridgeEvent,
 } from '@xbm/shared';
+import { X_BOOKMARKS_PAGE_REGEX } from './capture-controller.ts';
 import { createServiceWorkerRouter } from './service-worker.ts';
 import type { ExtensionSessionState, SessionStorageLike } from './session-store.ts';
 
@@ -435,5 +436,20 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
         (e) => e.type === 'CAPTURE_STATE' && e.status === 'completed' && e.suspectedCeiling === true,
       ),
     ).toBe(true);
+  });
+
+  it('matches Bookmarks and History Bookmarks routes while rejecting Likes, Videos, and Articles tabs', () => {
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/bookmarks')).toBe(true);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/bookmarks/')).toBe(true);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/bookmarks/123456789')).toBe(true);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history')).toBe(true);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history/')).toBe(true);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history?tab=bookmarks')).toBe(true);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history/bookmarks')).toBe(true);
+
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history/likes')).toBe(false);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history/videos')).toBe(false);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history/articles')).toBe(false);
+    expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/messages')).toBe(false);
   });
 });

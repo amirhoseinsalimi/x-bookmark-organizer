@@ -107,7 +107,7 @@ Then load `apps/extension/dist` in `chrome://extensions` and open **`http://127.
 
 - **`403 Forbidden: Host must be 127.0.0.1:6101`:** Open `http://127.0.0.1:6101` rather than `localhost:6101` or another hostname/port.
 - **`Extension Disconnected` or `UNAUTHORIZED`:** Open the extension popup, copy the current **Pairing Token**, and reconnect in **Sync & Extension**. (After 5 consecutive invalid attempts or a browser restart, the extension automatically resets the token.)
-- **`Open your X Bookmarks page...`:** Open `https://x.com/i/history` (Bookmarks tab) in the same browser profile while signed in to X.
+- **`Open your X Bookmarks page...`:** Open `https://x.com/i/bookmarks` (or `https://x.com/i/history` with the **Bookmarks** tab active) in the same browser profile while signed in to X.
 - **Sync or Removal Stopped (`RATE_LIMIT_429`, `AUTH_EXPIRED`, `CHALLENGE_DETECTED`, `AMBIGUOUS_SELECTOR`):** Intentional protective halt (zero automatic retries). Resolve any login or verification check directly on X, wait if rate-limited, or unbookmark staged items manually using the **Open on X** links.
 - **X UI or GraphQL Schema Changes:** If X changes its internal GraphQL response shape or unbookmark selectors, syncing/removal stops safely without corrupting local data. Update the GraphQL adapter (`packages/shared/src/schemas/` / `apps/extension/src/content/`) and unbookmark step (`apps/extension/src/content/x-unbookmark-step.ts`) along with their offline unit tests.
 

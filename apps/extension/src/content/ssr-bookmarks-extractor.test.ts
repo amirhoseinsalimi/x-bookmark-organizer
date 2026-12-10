@@ -111,10 +111,11 @@ describe('extractSsrBookmarksPayload (SSR Page 1 recovery)', () => {
     expect(page.bookmarks[0]?.tweetId).toBe('2000000000000000103');
   });
 
-  it('skips empty bookmark_timeline_v2 stubs and finds the real hydrated timeline later in the script', () => {
+  it('skips empty bookmark_timeline_v2 stubs (including empty entries arrays) and finds the real hydrated timeline later in the script', () => {
     const timeline = makeTimelineObject('2000000000000000104', 'Hydrated after stub');
     const scriptText = [
       'const queryMeta = {"bookmark_timeline_v2":{"timeline":{}}};',
+      'const emptyInstr = {"bookmark_timeline_v2":{"timeline":{"instructions":[{"type":"TimelineAddEntries","entries":[]}]}}};',
       `const hydrated = {"bookmark_timeline":${JSON.stringify(timeline)}};`,
     ].join('\n');
 

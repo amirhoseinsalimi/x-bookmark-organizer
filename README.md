@@ -64,7 +64,7 @@ Open **`http://127.0.0.1:6101`** in your browser *(make sure to use `127.0.0.1:6
 
 ## How It Works
 
-1. **Open your X Bookmarks:** Sign in to X in a browser tab and open **`https://x.com/i/history`** (with the **Bookmarks** tab active).
+1. **Open your X Bookmarks:** Sign in to X in a browser tab and open **`https://x.com/i/bookmarks`** (on accounts with X's new History hub, this redirects automatically to `https://x.com/i/history` with the **Bookmarks** tab active).
 2. **Connect the extension:** Click the **X Bookmark Organizer Bridge** icon in your browser toolbar, copy the **Pairing Token**, then open **Sync & Extension** in the app and paste it to connect.
 3. **Sync your bookmarks:** Click **Refetch All** the first time to pull in your bookmarks, and use **Quick Sync** later to grab only new ones. You can press **Stop** at any time without losing what was already synced.
 4. **Organize & clean up:** Search (`/` or `Ctrl+K`), filter, add custom tags, and export JSON backups from **Backup & Restore**. When you want to clean up old bookmarks, click **Stage for removal**, review them under **Staged**, and confirm removal in the extension popup (or open each post on X to unbookmark it yourself).

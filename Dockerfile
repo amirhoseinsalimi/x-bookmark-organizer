@@ -3,7 +3,8 @@
 FROM node:24-alpine AS deps
 WORKDIR /app
 
-RUN npm install -g pnpm@12.8.1
+RUN npm install -g --allow-scripts=pnpm pnpm@12.8.1 \
+  && pnpm --version
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json packages/shared/package.json

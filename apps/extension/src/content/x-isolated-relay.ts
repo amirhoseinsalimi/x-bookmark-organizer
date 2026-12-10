@@ -129,7 +129,19 @@ window.addEventListener('message', (event: MessageEvent) => {
 
   const incomingViewer = validateViewerPayload(data.viewer);
   if (incomingViewer) {
-    verifiedViewer = incomingViewer;
+    if (verifiedViewer && verifiedViewer.accountId === incomingViewer.accountId) {
+      const username = incomingViewer.username || verifiedViewer.username;
+      const displayName = incomingViewer.displayName || verifiedViewer.displayName || username;
+      const avatarUrl = incomingViewer.avatarUrl ?? verifiedViewer.avatarUrl;
+      verifiedViewer = {
+        accountId: incomingViewer.accountId,
+        username,
+        displayName,
+        ...(avatarUrl ? { avatarUrl } : {}),
+      };
+    } else {
+      verifiedViewer = incomingViewer;
+    }
     if (pendingBookmarksPayloads.length > 0) {
       flushPendingPayloads();
     }
@@ -147,14 +159,14 @@ window.addEventListener('message', (event: MessageEvent) => {
   const bodyText = typeof data.bodyText === 'string' ? data.bodyText : '';
 
   if (!verifiedViewer) {
-    // Wait briefly (up to 3 s) in case Bookmarks GraphQL resolved slightly before Viewer/INITIAL_STATE
+    // Wait briefly (up to 8 s) in case Bookmarks GraphQL resolved before Viewer/Relay/Redux hydrated
     if (pendingBookmarksPayloads.length < 5) {
       pendingBookmarksPayloads.push({ httpStatus, bodyText });
     }
     if (pendingViewerTimer === null) {
       pendingViewerTimer = setTimeout(() => {
         flushPendingPayloads();
-      }, 3000);
+      }, 8000);
     }
     return;
   }

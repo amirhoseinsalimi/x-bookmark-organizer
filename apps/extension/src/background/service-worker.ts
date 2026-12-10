@@ -205,7 +205,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
           return {
             ok: false,
             code: 'NO_X_TAB',
-            message: 'Open your X Bookmarks page (https://x.com/i/history) in your browser first.',
+            message: 'Open your X Bookmarks page (https://x.com/i/bookmarks) in your browser first.',
           };
         }
         if (
@@ -795,7 +795,18 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
                       if (env && typeof env.getStore === 'function') {
                         const src = env.getStore()?.getSource?.()?.toJSON?.();
                         const root = src?.['client:root'] as Record<string, unknown> | undefined;
-                        const vRef = (root?.['viewer'] as { __ref?: string } | undefined)?.__ref;
+                        const viewerKey = root
+                          ? Object.keys(root).find(
+                              (k) =>
+                                k === 'viewer' ||
+                                k.startsWith('viewer(') ||
+                                k === 'viewer_v2' ||
+                                k.startsWith('viewer_v2('),
+                            )
+                          : undefined;
+                        const vRef = (
+                          (viewerKey ? root?.[viewerKey] : undefined) as { __ref?: string } | undefined
+                        )?.__ref;
                         const viewer = vRef ? (src?.[vRef] as Record<string, unknown> | undefined) : undefined;
                         const urRef = (viewer?.['user_results'] as { __ref?: string } | undefined)?.__ref;
                         const ur = urRef ? (src?.[urRef] as Record<string, unknown> | undefined) : undefined;

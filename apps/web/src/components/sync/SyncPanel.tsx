@@ -127,12 +127,12 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
                 <>
                   X is open — navigate to{' '}
                   <a
-                    href="https://x.com/i/history"
+                    href="https://x.com/i/bookmarks"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[var(--x-accent-text)] underline decoration-[var(--x-accent-text)]/50 underline-offset-2 transition-colors hover:text-[var(--x-accent-hover)] hover:decoration-current"
                   >
-                    https://x.com/i/history
+                    https://x.com/i/bookmarks
                   </a>{' '}
                   to sync
                 </>
@@ -141,12 +141,12 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
               <>
                 Open{' '}
                 <a
-                  href="https://x.com/i/history"
+                  href="https://x.com/i/bookmarks"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-[var(--x-accent-text)] underline decoration-[var(--x-accent-text)]/50 underline-offset-2 transition-colors hover:text-[var(--x-accent-hover)] hover:decoration-current"
                 >
-                  https://x.com/i/history
+                  https://x.com/i/bookmarks
                 </a>{' '}
                 in your browser to sync
               </>
@@ -221,6 +221,21 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
               <div className="text-xs font-bold text-[var(--x-text)]">
                 Sync status: {captureJob.status} ({captureJob.capturedCount} synced)
               </div>
+            )}
+            {captureJob.status === 'completed' && captureJob.capturedCount === 0 && (
+              <Alert tone="warning" title="No bookmarks were captured">
+                Make sure you are signed in on X, your{' '}
+                <a
+                  href="https://x.com/i/bookmarks"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[var(--x-accent-text)] underline decoration-[var(--x-accent-text)]/50 underline-offset-2 transition-colors hover:text-[var(--x-accent-hover)] hover:decoration-current"
+                >
+                  X Bookmarks
+                </a>{' '}
+                tab is showing your bookmarks (not Likes or Videos) and has finished loading, then
+                try <strong>Refetch All</strong> again.
+              </Alert>
             )}
             {captureJob.suspectedCeiling && (
               <Alert tone="warning" title="X may have stopped returning older bookmarks">

@@ -20,7 +20,8 @@ export function computeJitteredDelay(
   return Math.round(minMs + clamped * (maxMs - minMs));
 }
 
-export const X_BOOKMARKS_PAGE_REGEX = /^https:\/\/x\.com\/i\/(?:bookmarks|history)(\/|\?|$)/i;
+export const X_BOOKMARKS_PAGE_REGEX =
+  /^https:\/\/x\.com\/i\/(?:bookmarks(?:\/|\?|$)|history(?:\/bookmarks)?\/?(?:\?|#|$))/i;
 
 export function isChallengeOrLoginUrl(url: string | undefined): boolean {
   if (!url) return true;
@@ -74,6 +75,7 @@ export class CaptureController {
   private consecutiveEmptyPages = 0;
   private consecutiveScrollSendFailures = 0;
   private consecutiveBottomScrolls = 0;
+  private receivedAnyPage = false;
   private nextOrderIndex = 0;
   private stopped = false;
 
@@ -102,6 +104,7 @@ export class CaptureController {
     this.consecutiveEmptyPages = 0;
     this.consecutiveScrollSendFailures = 0;
     this.consecutiveBottomScrolls = 0;
+    this.receivedAnyPage = false;
     this.nextOrderIndex = 0;
     this.stopped = false;
 
@@ -170,6 +173,7 @@ export class CaptureController {
 
     this.clearWatchdog();
     this.consecutiveBottomScrolls = 0;
+    this.receivedAnyPage = true;
 
     // Immediate 0-retry halts (FR-CAP-009, NFR-SEC-006)
     if (payload.httpStatus === 429) {
@@ -295,7 +299,15 @@ export class CaptureController {
     const run = this.active;
     if (!run || this.stopped) return;
     const delay = computeJitteredDelay(SCROLL_DELAY_MIN_MS, SCROLL_DELAY_MAX_MS, this.deps.rng);
-    const watchdogMs = this.deps.noResponseTimeoutMs ?? 12_000;
+    const baseWatchdogMs = this.deps.noResponseTimeoutMs ?? 12_000;
+    // Allow extra hydration time in throttled background tabs before any Page 1 response has arrived
+    const watchdogMs =
+      this.deps.noResponseTimeoutMs !== undefined
+        ? baseWatchdogMs
+        : this.receivedAnyPage
+          ? baseWatchdogMs
+          : Math.max(baseWatchdogMs, 20_000);
+    const maxBottomScrolls = this.receivedAnyPage ? 6 : 10;
 
     this.timer = setTimeout(() => {
       void (async () => {
@@ -339,7 +351,7 @@ export class CaptureController {
         }
 
         // Keep walking down the page at a human pace (1.5–3.0 s) until bottom & end-of-feed
-        if (this.consecutiveBottomScrolls < 6) {
+        if (this.consecutiveBottomScrolls < maxBottomScrolls) {
           this.scheduleNextScroll();
         }
       })();

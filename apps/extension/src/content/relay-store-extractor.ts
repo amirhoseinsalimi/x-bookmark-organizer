@@ -99,11 +99,24 @@ export function denormalizeRelayValue(
   return out;
 }
 
+function instructionHasContent(instr: unknown): boolean {
+  const rec = asRecord(instr);
+  if (!rec) return false;
+  if (Array.isArray(rec['entries']) && rec['entries'].length > 0) return true;
+  if (rec['entry'] && typeof rec['entry'] === 'object') return true;
+  if (Array.isArray(rec['moduleItems']) && rec['moduleItems'].length > 0) return true;
+  if (Array.isArray(rec['module_items']) && rec['module_items'].length > 0) return true;
+  return false;
+}
+
 function hasInstructionsArray(node: unknown, depth = 0): boolean {
   if (depth > 4) return false;
   const rec = asRecord(node);
   if (!rec) return false;
-  if (Array.isArray(rec['instructions']) && rec['instructions'].length > 0) {
+  if (
+    Array.isArray(rec['instructions']) &&
+    rec['instructions'].some((instr) => instructionHasContent(instr))
+  ) {
     return true;
   }
   for (const val of Object.values(rec)) {
@@ -198,44 +211,65 @@ export function extractRelayPage1BookmarksPayload(source: RelayRecordSourceMap):
  */
 export function extractRelayViewer(source: RelayRecordSourceMap): RelayViewerSnapshot | null {
   const rootRec = asRecord(source['client:root']);
-  if (!rootRec) return null;
+  const viewerCandidates: unknown[] = [];
 
-  const viewerKey = Object.keys(rootRec).find((k) => k === 'viewer' || k.startsWith('viewer('));
-  if (!viewerKey) return null;
+  if (rootRec) {
+    for (const key of Object.keys(rootRec)) {
+      if (
+        key === 'viewer' ||
+        key.startsWith('viewer(') ||
+        key === 'viewer_v2' ||
+        key.startsWith('viewer_v2(')
+      ) {
+        viewerCandidates.push(
+          denormalizeRelayValue(source, rootRec[key], new Set(['client:root']), 0),
+        );
+      }
+    }
+  }
 
-  const viewer = asRecord(
-    denormalizeRelayValue(source, rootRec[viewerKey], new Set(['client:root']), 0),
-  );
-  const userResults = asRecord(viewer?.['user_results']);
-  const result = asRecord(userResults?.['result']);
-  const userId = result?.['rest_id'];
-  if (!isNumericId(userId)) return null;
+  for (const fallbackId of ['client:root:viewer', 'client:root:viewer_v2']) {
+    if (source[fallbackId]) {
+      viewerCandidates.push(denormalizeRelayValue(source, { __ref: fallbackId }, new Set(), 0));
+    }
+  }
 
-  const core = asRecord(result?.['core']);
-  const legacy = asRecord(result?.['legacy']);
-  const avatar = asRecord(result?.['avatar']);
+  for (const rawViewer of viewerCandidates) {
+    const viewer = asRecord(rawViewer);
+    if (!viewer) continue;
+    const userResults = asRecord(viewer['user_results']);
+    const result = asRecord(userResults?.['result']) ?? asRecord(viewer['user']);
+    const userId = result?.['rest_id'];
+    if (!isNumericId(userId)) continue;
 
-  const username =
-    (typeof core?.['screen_name'] === 'string' ? core['screen_name'] : null) ??
-    (typeof legacy?.['screen_name'] === 'string' ? legacy['screen_name'] : '') ??
-    '';
-  const displayName =
-    (typeof core?.['name'] === 'string' ? core['name'] : null) ??
-    (typeof legacy?.['name'] === 'string' ? legacy['name'] : username) ??
-    username;
-  const avatarUrl =
-    (typeof avatar?.['image_url'] === 'string' ? avatar['image_url'] : null) ??
-    (typeof legacy?.['profile_image_url_https'] === 'string'
-      ? legacy['profile_image_url_https']
-      : null) ??
-    (typeof core?.['profile_image_url_https'] === 'string'
-      ? core['profile_image_url_https']
-      : undefined);
+    const core = asRecord(result?.['core']);
+    const legacy = asRecord(result?.['legacy']);
+    const avatar = asRecord(result?.['avatar']);
 
-  return {
-    accountId: userId,
-    username,
-    displayName,
-    ...(avatarUrl ? { avatarUrl } : {}),
-  };
+    const username =
+      (typeof core?.['screen_name'] === 'string' ? core['screen_name'] : null) ??
+      (typeof legacy?.['screen_name'] === 'string' ? legacy['screen_name'] : '') ??
+      '';
+    const displayName =
+      (typeof core?.['name'] === 'string' ? core['name'] : null) ??
+      (typeof legacy?.['name'] === 'string' ? legacy['name'] : username) ??
+      username;
+    const avatarUrl =
+      (typeof avatar?.['image_url'] === 'string' ? avatar['image_url'] : null) ??
+      (typeof legacy?.['profile_image_url_https'] === 'string'
+        ? legacy['profile_image_url_https']
+        : null) ??
+      (typeof core?.['profile_image_url_https'] === 'string'
+        ? core['profile_image_url_https']
+        : undefined);
+
+    return {
+      accountId: userId,
+      username,
+      displayName,
+      ...(avatarUrl ? { avatarUrl } : {}),
+    };
+  }
+
+  return null;
 }

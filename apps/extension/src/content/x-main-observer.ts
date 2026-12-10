@@ -14,7 +14,7 @@ import { extractSsrBookmarksPayload } from './ssr-bookmarks-extractor.ts';
 const BOOKMARKS_GRAPHQL_PATTERN = /\/graphql\/[^/]+\/[A-Za-z0-9_]*Bookmark[A-Za-z0-9_]*(\?|$)/i;
 const IGNORED_BOOKMARK_OPS_PATTERN =
   /\/graphql\/[^/]+\/[A-Za-z0-9_]*(?:FoldersSlice|CreateBookmark|DeleteBookmark|EditBookmark|RemoveBookmark|BookmarkToFolder)[A-Za-z0-9_]*(\?|$)/i;
-const ANY_GRAPHQL_PATTERN = /\/graphql\/[^/]+\//i;
+const ANY_GRAPHQL_PATTERN = /\/graphql(?:\/|$|\?)/i;
 const MULTI_ACCOUNT_PATTERN = /\/1\.1\/account\/multi\/list\.json(\?|$)/i;
 const CHANNEL_TAG = 'XBM_OBS_V1';
 
@@ -126,6 +126,24 @@ function findUserObjectInProps(obj: unknown, depth = 0): ViewerSnapshot | null {
  * Never reads cookies, tokens, or credentials.
  */
 function readPublicViewerFromReactTree(): ViewerSnapshot | null {
+  const tryExtractStore = (node: {
+    memoizedProps?: { store?: { getState?: () => unknown }; value?: { store?: { getState?: () => unknown } } };
+    stateNode?: { store?: { getState?: () => unknown } };
+  }): ViewerSnapshot | null => {
+    const stores = [
+      node.memoizedProps?.store,
+      node.memoizedProps?.value?.store,
+      node.stateNode?.store,
+    ];
+    for (const store of stores) {
+      if (store && typeof store.getState === 'function') {
+        const fromStore = extractViewerFromState(store.getState());
+        if (fromStore) return fromStore;
+      }
+    }
+    return null;
+  };
+
   try {
     const rootEl = document.getElementById('react-root');
     if (rootEl) {
@@ -135,7 +153,10 @@ function readPublicViewerFromReactTree(): ViewerSnapshot | null {
       if (fiberKey) {
         let node = (rootEl as unknown as Record<string, unknown>)[fiberKey] as
           | {
-              memoizedProps?: { store?: { getState?: () => unknown } };
+              memoizedProps?: {
+                store?: { getState?: () => unknown };
+                value?: { store?: { getState?: () => unknown } };
+              };
               stateNode?: { store?: { getState?: () => unknown } };
               child?: unknown;
               sibling?: unknown;
@@ -144,34 +165,46 @@ function readPublicViewerFromReactTree(): ViewerSnapshot | null {
           | undefined;
         const queue: Array<typeof node> = node ? [node] : [];
         let visited = 0;
-        while (queue.length > 0 && visited < 60) {
+        while (queue.length > 0 && visited < 250) {
           visited += 1;
           node = queue.shift();
           if (!node || typeof node !== 'object') continue;
-          const store = node.memoizedProps?.store ?? node.stateNode?.store;
-          if (store && typeof store.getState === 'function') {
-            const fromStore = extractViewerFromState(store.getState());
-            if (fromStore) return fromStore;
-          }
+          const fromStore = tryExtractStore(node);
+          if (fromStore) return fromStore;
           if (node.child) queue.push(node.child as typeof node);
-          if (node.sibling && queue.length < 60) queue.push(node.sibling as typeof node);
+          if (node.sibling && queue.length < 250) queue.push(node.sibling as typeof node);
         }
       }
     }
 
-    const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-    if (switcher) {
-      const fiberKey = Object.keys(switcher).find((k) => k.startsWith('__reactFiber$'));
-      if (fiberKey) {
-        let cur = (switcher as unknown as Record<string, unknown>)[fiberKey] as
-          | { memoizedProps?: unknown; return?: unknown }
-          | null
-          | undefined;
-        for (let i = 0; i < 20 && cur; i += 1) {
+    const upwardAnchors = [
+      document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]'),
+      document.querySelector('[data-testid="primaryColumn"]'),
+      document.querySelector('main'),
+    ];
+    for (const anchor of upwardAnchors) {
+      if (!anchor) continue;
+      const fiberKey = Object.keys(anchor).find((k) => k.startsWith('__reactFiber$'));
+      if (!fiberKey) continue;
+      let cur = (anchor as unknown as Record<string, unknown>)[fiberKey] as
+        | {
+            memoizedProps?: {
+              store?: { getState?: () => unknown };
+              value?: { store?: { getState?: () => unknown } };
+            };
+            stateNode?: { store?: { getState?: () => unknown } };
+            return?: unknown;
+          }
+        | null
+        | undefined;
+      for (let i = 0; i < 80 && cur; i += 1) {
+        const fromStore = tryExtractStore(cur);
+        if (fromStore) return fromStore;
+        if (i < 25) {
           const found = findUserObjectInProps(cur.memoizedProps);
           if (found) return found;
-          cur = cur.return as typeof cur;
         }
+        cur = cur.return as typeof cur;
       }
     }
   } catch {
@@ -182,24 +215,32 @@ function readPublicViewerFromReactTree(): ViewerSnapshot | null {
 
 function extractViewerFromGraphqlBody(bodyText: string): ViewerSnapshot | null {
   try {
-    if (!bodyText.includes('"viewer"') && !bodyText.includes('"user_results"')) {
+    if (
+      !bodyText.includes('"viewer"') &&
+      !bodyText.includes('"viewer_v2"') &&
+      !bodyText.includes('"user_results"')
+    ) {
       return null;
     }
-    const parsed = JSON.parse(bodyText) as {
-      data?: {
-        viewer?: {
-          user_results?: {
-            result?: {
-              rest_id?: unknown;
-              avatar?: { image_url?: unknown };
-              core?: { screen_name?: unknown; name?: unknown; profile_image_url_https?: unknown };
-              legacy?: { screen_name?: unknown; name?: unknown; profile_image_url_https?: unknown };
-            };
-          };
+    type ViewerHolder = {
+      user_results?: {
+        result?: {
+          rest_id?: unknown;
+          avatar?: { image_url?: unknown };
+          core?: { screen_name?: unknown; name?: unknown; profile_image_url_https?: unknown };
+          legacy?: { screen_name?: unknown; name?: unknown; profile_image_url_https?: unknown };
         };
       };
     };
-    const res = parsed?.data?.viewer?.user_results?.result;
+    const parsed = JSON.parse(bodyText) as {
+      data?: {
+        viewer?: ViewerHolder;
+        viewer_v2?: ViewerHolder;
+      };
+    };
+    const res =
+      parsed?.data?.viewer?.user_results?.result ??
+      parsed?.data?.viewer_v2?.user_results?.result;
     const userId = res?.rest_id;
     if (!isNumericId(userId)) {
       return null;
@@ -258,14 +299,32 @@ function extractViewerFromMultiListBody(bodyText: string): ViewerSnapshot | null
   }
 }
 
+function mergeViewerSnapshot(
+  existing: ViewerSnapshot | null,
+  incoming: ViewerSnapshot,
+): ViewerSnapshot {
+  if (!existing || existing.accountId !== incoming.accountId) {
+    return incoming;
+  }
+  const username = incoming.username || existing.username;
+  const displayName = incoming.displayName || existing.displayName || username;
+  const avatarUrl = incoming.avatarUrl ?? existing.avatarUrl;
+  return {
+    accountId: incoming.accountId,
+    username,
+    displayName,
+    ...(avatarUrl ? { avatarUrl } : {}),
+  };
+}
+
 function updateAndPublishViewer(viewer: ViewerSnapshot | null): void {
   if (!viewer) return;
-  cachedViewer = viewer;
+  cachedViewer = mergeViewerSnapshot(cachedViewer, viewer);
   window.postMessage(
     {
       __xbmChannel: CHANNEL_TAG,
       kind: 'VIEWER_INFO',
-      viewer,
+      viewer: cachedViewer,
     },
     'https://x.com',
   );
@@ -276,10 +335,16 @@ function readRelayRecordSourceFromDom(): RelayRecordSourceMap | null {
     const anchors = [
       document.querySelector('article'),
       document.querySelector('[data-testid="primaryColumn"]'),
+      document.querySelector('main'),
+      document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]'),
+      document.getElementById('react-root'),
+      document.body?.firstElementChild ?? null,
     ];
     for (const anchor of anchors) {
       if (!anchor) continue;
-      const fiberKey = Object.keys(anchor).find((k) => k.startsWith('__reactFiber$'));
+      const fiberKey = Object.keys(anchor).find(
+        (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactContainer$'),
+      );
       if (!fiberKey) continue;
       let cur = (anchor as unknown as Record<string, unknown>)[fiberKey] as
         | {
@@ -331,28 +396,28 @@ function readRelayRecordSourceFromDom(): RelayRecordSourceMap | null {
 }
 
 function readPublicViewer(): ViewerSnapshot | null {
-  if (cachedViewer) return cachedViewer;
+  if (cachedViewer && cachedViewer.username.length > 0) return cachedViewer;
   const fromGlobal = extractViewerFromState(
     (window as unknown as { __INITIAL_STATE__?: unknown }).__INITIAL_STATE__,
   );
   if (fromGlobal) {
-    cachedViewer = fromGlobal;
-    return cachedViewer;
+    cachedViewer = mergeViewerSnapshot(cachedViewer, fromGlobal);
+    if (cachedViewer.username.length > 0) return cachedViewer;
   }
   const fromReact = readPublicViewerFromReactTree();
   if (fromReact) {
-    cachedViewer = fromReact;
-    return cachedViewer;
+    cachedViewer = mergeViewerSnapshot(cachedViewer, fromReact);
+    if (cachedViewer.username.length > 0) return cachedViewer;
   }
   const relaySource = readRelayRecordSourceFromDom();
   if (relaySource) {
     const fromRelay = extractRelayViewer(relaySource);
     if (fromRelay) {
-      cachedViewer = fromRelay;
+      cachedViewer = mergeViewerSnapshot(cachedViewer, fromRelay);
       return cachedViewer;
     }
   }
-  return null;
+  return cachedViewer;
 }
 
 /**
@@ -436,11 +501,15 @@ try {
 function publishBookmarksResponse(status: number, bodyText: string): void {
   const maybeViewer = extractViewerFromGraphqlBody(bodyText);
   if (maybeViewer) {
-    cachedViewer = maybeViewer;
+    cachedViewer = mergeViewerSnapshot(cachedViewer, maybeViewer);
   }
   const viewer = readPublicViewer();
   if (viewer) {
     updateAndPublishViewer(viewer);
+  } else {
+    // Restart passive hydration checks so viewer info is published as soon as React/Relay finishes mounting
+    viewerCheckAttempts = Math.min(viewerCheckAttempts, 15);
+    scheduleHydrationChecks();
   }
   window.postMessage(
     {
@@ -455,6 +524,8 @@ function publishBookmarksResponse(status: number, bodyText: string): void {
 }
 
 let viewerCheckAttempts = 0;
+let hydrationTimer: ReturnType<typeof setTimeout> | null = null;
+let lastScrollHydrationAt = 0;
 let scriptObserver: MutationObserver | null = null;
 
 function stopScriptObserverIfDone(): void {
@@ -465,6 +536,10 @@ function stopScriptObserverIfDone(): void {
 }
 
 function scheduleHydrationChecks(): void {
+  if (hydrationTimer !== null) {
+    clearTimeout(hydrationTimer);
+    hydrationTimer = null;
+  }
   const v = readPublicViewer();
   if (v) {
     updateAndPublishViewer(v);
@@ -472,15 +547,16 @@ function scheduleHydrationChecks(): void {
   tryPublishSsrBookmarksFromScripts();
   stopScriptObserverIfDone();
   viewerCheckAttempts += 1;
-  if ((!cachedViewer || !ssrBookmarksPublished) && viewerCheckAttempts <= 12) {
-    setTimeout(scheduleHydrationChecks, 500);
+  const needsViewer = !cachedViewer || cachedViewer.username.length === 0;
+  if ((needsViewer || !ssrBookmarksPublished) && viewerCheckAttempts <= 30) {
+    hydrationTimer = setTimeout(scheduleHydrationChecks, 500);
   }
 }
 
 try {
   if (typeof MutationObserver === 'function' && document.documentElement) {
     scriptObserver = new MutationObserver((mutations) => {
-      if (ssrBookmarksPublished) {
+      if (ssrBookmarksPublished && cachedViewer && cachedViewer.username.length > 0) {
         stopScriptObserverIfDone();
         return;
       }
@@ -491,6 +567,10 @@ try {
             node.nodeName === 'ARTICLE' ||
             (node instanceof Element && node.querySelector('article') !== null)
           ) {
+            const v = readPublicViewer();
+            if (v) {
+              updateAndPublishViewer(v);
+            }
             tryPublishSsrBookmarksFromScripts();
             stopScriptObserverIfDone();
             return;
@@ -517,6 +597,32 @@ window.addEventListener(
     scheduleHydrationChecks();
   },
   { once: true },
+);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (!cachedViewer || cachedViewer.username.length === 0 || !ssrBookmarksPublished) {
+      viewerCheckAttempts = Math.min(viewerCheckAttempts, 20);
+      scheduleHydrationChecks();
+    } else {
+      updateAndPublishViewer(cachedViewer);
+    }
+  }
+});
+window.addEventListener(
+  'scroll',
+  () => {
+    if (cachedViewer && cachedViewer.username.length > 0 && ssrBookmarksPublished) return;
+    const nowMs = Date.now();
+    if (nowMs - lastScrollHydrationAt < 750) return;
+    lastScrollHydrationAt = nowMs;
+    const v = readPublicViewer();
+    if (v) {
+      updateAndPublishViewer(v);
+    }
+    tryPublishSsrBookmarksFromScripts();
+    stopScriptObserverIfDone();
+  },
+  { passive: true },
 );
 setTimeout(scheduleHydrationChecks, 400);
 

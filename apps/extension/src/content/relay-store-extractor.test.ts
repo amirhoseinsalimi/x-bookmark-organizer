@@ -172,4 +172,54 @@ describe('relay-store-extractor (x-web Relay RecordSource Page 1 recovery)', () 
       avatarUrl: 'https://pbs.twimg.com/profile_images/2518888390/me_normal.jpg',
     });
   });
+
+  it('extracts public viewer profile from parameterized client:root.viewer_v2', () => {
+    const v2Source: RelayRecordSourceMap = {
+      'client:root': {
+        __id: 'client:root',
+        'viewer_v2({"withCommunitiesMemberships":true})': { __ref: 'client:root:viewer_v2' },
+      },
+      'client:root:viewer_v2': {
+        __id: 'client:root:viewer_v2',
+        user_results: { __ref: 'client:root:viewer_v2:user_results' },
+      },
+      'client:root:viewer_v2:user_results': {
+        __id: 'client:root:viewer_v2:user_results',
+        result: { __ref: 'User:4242' },
+      },
+      'User:4242': {
+        __id: 'User:4242',
+        rest_id: '4242',
+        legacy: { __ref: 'User:4242:legacy' },
+      },
+      'User:4242:legacy': {
+        __id: 'User:4242:legacy',
+        name: 'Sara',
+        screen_name: 'sara_win',
+        profile_image_url_https: 'https://pbs.twimg.com/profile_images/4242/sara_normal.jpg',
+      },
+    };
+    expect(extractRelayViewer(v2Source)).toEqual({
+      accountId: '4242',
+      username: 'sara_win',
+      displayName: 'Sara',
+      avatarUrl: 'https://pbs.twimg.com/profile_images/4242/sara_normal.jpg',
+    });
+  });
+
+  it('ignores empty placeholder Relay timeline instructions so Page 1 is not prematurely marked published', () => {
+    const emptyStubSource: RelayRecordSourceMap = {
+      [PAGE1_TIMELINE_ID]: {
+        __id: PAGE1_TIMELINE_ID,
+        __typename: 'TimelineTimeline',
+        instructions: { __refs: ['stub:instr:0'] },
+      },
+      'stub:instr:0': {
+        __id: 'stub:instr:0',
+        __typename: 'TimelineAddEntries',
+        entries: { __refs: [] },
+      },
+    };
+    expect(extractRelayPage1BookmarksPayload(emptyStubSource)).toBeNull();
+  });
 });

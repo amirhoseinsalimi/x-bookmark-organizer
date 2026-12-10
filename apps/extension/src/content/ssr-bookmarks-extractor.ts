@@ -62,12 +62,25 @@ function extractJsonValueAfterKey(src: string, keyEndIdx: number): string | null
   return extractBalancedObjectFromOpenBrace(src, i);
 }
 
+function instructionHasContent(instr: unknown): boolean {
+  if (!instr || typeof instr !== 'object' || Array.isArray(instr)) return false;
+  const rec = instr as Record<string, unknown>;
+  if (Array.isArray(rec['entries']) && rec['entries'].length > 0) return true;
+  if (rec['entry'] && typeof rec['entry'] === 'object') return true;
+  if (Array.isArray(rec['moduleItems']) && rec['moduleItems'].length > 0) return true;
+  if (Array.isArray(rec['module_items']) && rec['module_items'].length > 0) return true;
+  return false;
+}
+
 function hasTimelineInstructions(node: unknown, depth = 0): boolean {
   if (depth > 4 || !node || typeof node !== 'object' || Array.isArray(node)) {
     return false;
   }
   const rec = node as Record<string, unknown>;
-  if (Array.isArray(rec['instructions']) && rec['instructions'].length > 0) {
+  if (
+    Array.isArray(rec['instructions']) &&
+    rec['instructions'].some((instr) => instructionHasContent(instr))
+  ) {
     return true;
   }
   for (const val of Object.values(rec)) {
