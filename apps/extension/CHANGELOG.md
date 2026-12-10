@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
 ### Added
 - Automatically opens the extension confirmation popup (via `chrome.action.openPopup()` with a focused popup-window fallback and red toolbar badge) when a bookmark removal batch is ready for confirmation.
 
