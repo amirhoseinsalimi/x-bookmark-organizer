@@ -5,6 +5,7 @@ import { build } from 'vite';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const chromeDistDir = resolve(rootDir, 'dist');
+const chromeStoreDistDir = resolve(rootDir, 'dist-chrome-store');
 const edgeDistDir = resolve(rootDir, 'dist-edge');
 const firefoxDistDir = resolve(rootDir, 'dist-firefox');
 const webDistDir = resolve(rootDir, '../web/dist');
@@ -41,6 +42,7 @@ const entries = [
 ];
 
 rmSync(chromeDistDir, { recursive: true, force: true });
+rmSync(chromeStoreDistDir, { recursive: true, force: true });
 rmSync(edgeDistDir, { recursive: true, force: true });
 rmSync(firefoxDistDir, { recursive: true, force: true });
 mkdirSync(chromeDistDir, { recursive: true });
@@ -88,6 +90,16 @@ cpSync(resolve(rootDir, 'src/popup/popup.css'), resolve(chromeDistDir, 'popup/po
 
 const chromeManifest = JSON.parse(readFileSync(resolve(rootDir, 'manifest.json'), 'utf8'));
 
+// Build Chrome Web Store MV3 bundle (omits "key" because Chrome Web Store rejects packages with a manifest key)
+cpSync(chromeDistDir, chromeStoreDistDir, { recursive: true });
+const chromeStoreManifest = { ...chromeManifest };
+delete chromeStoreManifest.key;
+writeFileSync(
+  resolve(chromeStoreDistDir, 'manifest.json'),
+  `${JSON.stringify(chromeStoreManifest, null, 2)}\n`,
+  'utf8',
+);
+
 // Build Microsoft Edge MV3 bundle (store-ready & edge://extensions unpacked: omits "key")
 cpSync(chromeDistDir, edgeDistDir, { recursive: true });
 const edgeManifest = { ...chromeManifest };
@@ -124,5 +136,5 @@ writeFileSync(
 );
 
 console.log(
-  'Built consolidated deterministic MV3 bundles in apps/extension/dist (Chrome), apps/extension/dist-edge (Microsoft Edge), and apps/extension/dist-firefox (Firefox 128+)',
+  'Built consolidated deterministic MV3 bundles in apps/extension/dist (Chrome unpacked), apps/extension/dist-chrome-store (Chrome Web Store), apps/extension/dist-edge (Microsoft Edge), and apps/extension/dist-firefox (Firefox 128+)',
 );

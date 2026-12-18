@@ -8,6 +8,14 @@ const REPO_ROOT = resolve(__dirname, '../..');
 const SOURCE_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/manifest.json');
 const BUILT_CHROME_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist/manifest.json');
 const BUILT_CHROME_APP_HTML_PATH = resolve(REPO_ROOT, `apps/extension/dist/${EXTENSION_APP_PATH}`);
+const BUILT_CHROME_STORE_MANIFEST_PATH = resolve(
+  REPO_ROOT,
+  'apps/extension/dist-chrome-store/manifest.json',
+);
+const BUILT_CHROME_STORE_APP_HTML_PATH = resolve(
+  REPO_ROOT,
+  `apps/extension/dist-chrome-store/${EXTENSION_APP_PATH}`,
+);
 const BUILT_EDGE_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist-edge/manifest.json');
 const BUILT_EDGE_APP_HTML_PATH = resolve(REPO_ROOT, `apps/extension/dist-edge/${EXTENSION_APP_PATH}`);
 const BUILT_FIREFOX_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist-firefox/manifest.json');
@@ -148,6 +156,15 @@ describe('MV3 Manifest & Consolidated Extension Security Audit (Chrome, Edge & F
     expect(existsSync(BUILT_CHROME_APP_HTML_PATH)).toBe(true);
   });
 
+  it('generates a store-ready Chrome Web Store MV3 manifest (without "key") and bundles app.html in dist-chrome-store/ when built', () => {
+    if (!existsSync(BUILT_CHROME_STORE_MANIFEST_PATH)) {
+      return;
+    }
+    const manifest = JSON.parse(readFileSync(BUILT_CHROME_STORE_MANIFEST_PATH, 'utf8')) as ManifestShape;
+    assertEdgeManifest(manifest);
+    expect(existsSync(BUILT_CHROME_STORE_APP_HTML_PATH)).toBe(true);
+  });
+
   it('generates a store-ready Microsoft Edge MV3 manifest and bundles app.html in dist-edge/ when built', () => {
     if (!existsSync(BUILT_EDGE_MANIFEST_PATH)) {
       return;
@@ -180,6 +197,12 @@ describe('MV3 Manifest & Consolidated Extension Security Audit (Chrome, Edge & F
       const builtManifest = JSON.parse(readFileSync(BUILT_CHROME_MANIFEST_PATH, 'utf8')) as ManifestShape;
       expect(builtManifest.version).toBe(extPkg.version);
     }
+    if (existsSync(BUILT_CHROME_STORE_MANIFEST_PATH)) {
+      const builtStoreManifest = JSON.parse(
+        readFileSync(BUILT_CHROME_STORE_MANIFEST_PATH, 'utf8'),
+      ) as ManifestShape;
+      expect(builtStoreManifest.version).toBe(extPkg.version);
+    }
     if (existsSync(BUILT_EDGE_MANIFEST_PATH)) {
       const builtEdgeManifest = JSON.parse(
         readFileSync(BUILT_EDGE_MANIFEST_PATH, 'utf8'),
@@ -202,7 +225,9 @@ describe('MV3 Manifest & Consolidated Extension Security Audit (Chrome, Edge & F
     expect(gitignore).toContain('*.key');
     expect(gitignore).toContain('*.pem');
     expect(gitignore).toContain('dist/');
+    expect(gitignore).toContain('dist-chrome-store/');
     expect(gitignore).toContain('dist-edge/');
     expect(gitignore).toContain('dist-firefox/');
+    expect(gitignore).toContain('release/');
   });
 });

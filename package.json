@@ -14,6 +14,7 @@
     "build:web": "pnpm --filter @xbm/web build",
     "build:ext": "pnpm --filter @xbm/extension build",
     "build": "pnpm build:web && pnpm build:ext",
+    "package:chrome": "pnpm build && node scripts/package-chrome-store.mjs",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "test": "vitest run",

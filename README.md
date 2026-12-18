@@ -104,9 +104,10 @@ Moving from `http://127.0.0.1:6101` to the standalone browser extension (Chrome,
 
 ---
 
-## Technical Documentation & Changelog
+## Technical Documentation, Privacy Policy & Changelog
 
 - **Technical Documentation** (architecture, security model, pre-load extension audit checklist, release workflow, troubleshooting, tests): **[docs/TECHNICAL.md](docs/TECHNICAL.md)**
+- **Privacy Policy:** **[PRIVACY.md](PRIVACY.md)**
 - **Changelog:** **[CHANGELOG.md](CHANGELOG.md)**
 
 ---

@@ -4,9 +4,11 @@ node_modules/
 
 # Build outputs
 dist/
+dist-chrome-store/
 dist-edge/
 dist-firefox/
 dist-server/
+release/
 build/
 coverage/
 *.tsbuildinfo
