@@ -6,6 +6,8 @@ import {
   type AccountSummary,
 } from '@xbm/shared';
 
+const extRuntime = ((globalThis as unknown as { browser?: typeof chrome }).browser ?? chrome).runtime;
+
 const CHANNEL_TAG = 'XBM_OBS_V1';
 const MAX_RELAY_BODY_CHARS = 5 * 1024 * 1024; // 5 MB DoS cap before JSON.parse (SEC M-4)
 
@@ -62,7 +64,7 @@ function relayNormalizedPage(viewer: AccountSummary, httpStatus: number, bodyTex
     return;
   }
 
-  void chrome.runtime
+  void extRuntime
     .sendMessage({
       type: 'CONTENT_CAPTURED_PAGE',
       account: viewer,
@@ -88,7 +90,7 @@ function flushPendingPayloads(): void {
   if (!verifiedViewer) {
     // Fail closed when viewer accountId still cannot be verified after brief wait (SEC M-3)
     const first = queued[0]!;
-    void chrome.runtime
+    void extRuntime
       .sendMessage({
         type: 'CONTENT_CAPTURED_PAGE',
         account: null,
@@ -174,22 +176,37 @@ window.addEventListener('message', (event: MessageEvent) => {
   relayNormalizedPage(verifiedViewer, httpStatus, bodyText);
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+extRuntime.onMessage.addListener((message, _sender, sendResponse) => {
   const msg = message as { type?: unknown } | null;
   if (msg?.type === 'XBM_SCROLL_STEP') {
-    // Advance ~3x viewport (2400..4500 px) per 1.5..3.0 s step to walk tall ~17k px x-web pages smoothly
-    const stepPx = Math.min(4500, Math.max(2400, Math.round(window.innerHeight * 3)));
+    const getDocHeight = () =>
+      Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+    const beforeDocHeight = getDocHeight();
+    const alreadyAtBottom = window.scrollY + window.innerHeight >= beforeDocHeight - 250;
+
+    if (alreadyAtBottom && window.scrollY > 200) {
+      // Nudge up slightly then return to bottom so X's virtualized IntersectionObserver re-triggers next page
+      window.scrollBy({ top: -220, behavior: 'instant' });
+      window.dispatchEvent(new Event('scroll'));
+      setTimeout(() => {
+        const latestDocHeight = getDocHeight();
+        window.scrollTo({ top: latestDocHeight, behavior: 'instant' });
+        window.dispatchEvent(new Event('scroll'));
+        const afterBottom = window.scrollY + window.innerHeight >= getDocHeight() - 250;
+        sendResponse({ ok: true, atBottom: afterBottom });
+      }, 120);
+      return true;
+    }
+
+    // Advance ~1.8x viewport (1400..3200 px) per 1.5..3.0 s step so X's virtualized list mounts bottom sentinels cleanly
+    const stepPx = Math.min(3200, Math.max(1400, Math.round(window.innerHeight * 1.8)));
     window.scrollBy({
       top: stepPx,
       behavior: 'instant',
     });
     window.dispatchEvent(new Event('scroll'));
     const scrollBottom = window.scrollY + window.innerHeight;
-    const docHeight = Math.max(
-      document.documentElement.scrollHeight,
-      document.body?.scrollHeight ?? 0,
-    );
-    const atBottom = scrollBottom >= docHeight - 250;
+    const atBottom = scrollBottom >= getDocHeight() - 250;
     sendResponse({ ok: true, atBottom });
     return true;
   }

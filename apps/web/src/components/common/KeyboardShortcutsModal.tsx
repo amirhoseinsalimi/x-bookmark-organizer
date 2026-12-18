@@ -23,8 +23,9 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: ['g', 'a'], description: 'Active bookmarks' },
       { keys: ['g', 's'], description: 'Open Staged for Removal' },
       { keys: ['g', 't'], description: 'Open Manage Tags' },
-      { keys: ['g', 'y'], description: 'Open Sync & Extension' },
+      { keys: ['g', 'y'], description: 'Open Sync' },
       { keys: ['g', 'e'], description: 'Open Backup & Restore' },
+      { keys: ['g', 'q'], description: 'Open FAQ' },
       { keys: ['.'], description: 'Quick Sync (or open Sync)' },
     ],
   },
@@ -59,6 +60,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: ['Shift+T'], description: 'Cycle theme (Auto / Light / Dark)' },
       { keys: ['z'], description: 'Undo last batch action' },
       { keys: ['Esc'], description: 'Close dialog / clear focus' },
+      { keys: ['Alt+Shift+B'], description: 'Open / focus organizer (browser shortcut)' },
     ],
   },
 ];

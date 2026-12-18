@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useWorkspaceActions, useWorkspaceState } from '../../state/workspace-context.tsx';
 import { APP_VERSION } from '../../version.ts';
@@ -15,7 +15,6 @@ export interface SyncPanelProps {
 
 export function SyncPanel({ opened, onClose }: SyncPanelProps) {
   const {
-    extensionPaired,
     extensionConnected,
     extensionVersion,
     xTabAvailable,
@@ -25,16 +24,7 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
     startingCapture,
     alertMessage,
   } = useWorkspaceState();
-  const {
-    pairExtensionToken,
-    refreshExtensionStatus,
-    startCapture,
-    stopActiveJob,
-    clearAlert,
-  } = useWorkspaceActions();
-
-  const tokenInputId = useId();
-  const [tokenInput, setTokenInput] = useState('');
+  const { refreshExtensionStatus, startCapture, stopActiveJob, clearAlert } = useWorkspaceActions();
 
   useEffect(() => {
     if (opened) {
@@ -42,23 +32,19 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
     }
   }, [opened, refreshExtensionStatus]);
 
-  const handlePair = async () => {
-    if (!tokenInput.trim()) return;
-    await pairExtensionToken(tokenInput);
-    setTokenInput('');
-  };
-
   const isCapturing = captureJob?.status === 'running';
   const isBusy = startingCapture || isCapturing;
+  const displayVersion = extensionVersion ?? APP_VERSION;
 
   return (
     <ModalDialog opened={opened} onClose={onClose} title="Sync Bookmarks" size="lg">
       <div className="flex flex-col gap-4">
         <Alert tone="neutral" title="How syncing works">
-          Syncs bookmarks directly from your signed-in X tab—no API key required. Because this uses
-          X&apos;s web interface, heavy use may trigger rate limits or verification checks. Syncing
-          and removal stop automatically if X shows a rate limit, login prompt, or verification
-          check.
+          Syncs bookmarks directly from your signed-in X session—no API key or setup required.
+          Clicking <strong>Refetch All</strong> or <strong>Quick Sync</strong> automatically opens
+          your X Bookmarks page if it isn&apos;t already open, captures pages at a slow human-like
+          pace, and returns here when finished. Syncing stops automatically if X shows a rate
+          limit, login prompt, or verification check.
         </Alert>
 
         {alertMessage && (
@@ -70,87 +56,29 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={extensionConnected ? 'success' : 'neutral'}>
-              {extensionConnected ? 'Extension Connected' : 'Extension Disconnected'}
+              {extensionConnected ? 'Extension Ready' : 'Extension Unavailable'}
             </Badge>
-            <Badge tone="neutral">App v{APP_VERSION}</Badge>
-            {extensionConnected && extensionVersion && (
-              <Badge tone="neutral">Extension v{extensionVersion}</Badge>
-            )}
+            <Badge tone="neutral">v{displayVersion}</Badge>
           </div>
-          {extensionPaired && (
-            <Button size="xs" variant="secondary" onClick={() => void refreshExtensionStatus()}>
-              Refresh status
-            </Button>
-          )}
+          <Button size="xs" variant="secondary" onClick={() => void refreshExtensionStatus()}>
+            Refresh status
+          </Button>
         </div>
 
-        {!extensionPaired && (
-          <div className="flex flex-col gap-2 rounded-2xl border border-[var(--x-border)] bg-[var(--x-surface)] p-3.5">
-            <div className="text-sm font-bold text-[var(--x-text)]">
-              Connect the browser extension
-            </div>
-            <p className="m-0 text-xs text-[var(--x-muted)]">
-              Open the X Bookmark Organizer Bridge popup in your browser, copy the pairing token,
-              and paste it below.
-            </p>
-            <div className="mt-1 flex items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <label
-                  htmlFor={tokenInputId}
-                  className="mb-1 block text-xs font-bold text-[var(--x-secondary)]"
-                >
-                  Pairing token
-                </label>
-                <input
-                  id={tokenInputId}
-                  type="password"
-                  placeholder="Paste token from extension popup"
-                  value={tokenInput}
-                  onChange={(e) => setTokenInput(e.currentTarget.value)}
-                  className="h-9 w-full rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-3 text-sm text-[var(--x-text)] placeholder:text-[var(--x-muted)] focus:border-[var(--x-accent)] focus:outline-none"
-                />
-              </div>
-              <Button variant="primary" size="md" onClick={() => void handlePair()}>
-                Connect
-              </Button>
-            </div>
-          </div>
+        {!extensionConnected && (
+          <Alert tone="warning" title="Run inside the browser extension">
+            Syncing requires the extension&apos;s background worker. Open X Bookmark Organizer from
+            your browser toolbar icon, press <strong>Alt+Shift+B</strong>, or type{' '}
+            <strong>xbm</strong> in the address bar.
+          </Alert>
         )}
 
         {extensionConnected && (
           <p className="m-0 text-xs text-[var(--x-muted)]">
             X tab status:{' '}
-            {xTabAvailable ? (
-              xTabOnBookmarks ? (
-                `Ready on X Bookmarks (${xTabUsername ? `@${xTabUsername}` : 'signed in'})`
-              ) : (
-                <>
-                  X is open — navigate to{' '}
-                  <a
-                    href="https://x.com/i/bookmarks"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--x-accent-text)] underline decoration-[var(--x-accent-text)]/50 underline-offset-2 transition-colors hover:text-[var(--x-accent-hover)] hover:decoration-current"
-                  >
-                    https://x.com/i/bookmarks
-                  </a>{' '}
-                  to sync
-                </>
-              )
-            ) : (
-              <>
-                Open{' '}
-                <a
-                  href="https://x.com/i/bookmarks"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[var(--x-accent-text)] underline decoration-[var(--x-accent-text)]/50 underline-offset-2 transition-colors hover:text-[var(--x-accent-hover)] hover:decoration-current"
-                >
-                  https://x.com/i/bookmarks
-                </a>{' '}
-                in your browser to sync
-              </>
-            )}
+            {xTabAvailable && xTabOnBookmarks
+              ? `Ready on X Bookmarks (${xTabUsername ? `@${xTabUsername}` : 'signed in'})`
+              : 'No X Bookmarks tab needed—the extension will open https://x.com/i/bookmarks automatically when you sync.'}
           </p>
         )}
 
@@ -185,7 +113,7 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
           >
             <div className="flex items-center gap-2 text-xs font-bold text-[var(--x-accent-text)]">
               <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-              <span>Starting bookmark sync…</span>
+              <span>Opening X Bookmarks &amp; starting sync…</span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--x-border)]">
               <div className="xbm-indeterminate-bar h-full rounded-full bg-[var(--x-accent)]" />
@@ -213,8 +141,8 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
                   <div className="xbm-indeterminate-bar h-full rounded-full bg-[var(--x-accent)]" />
                 </div>
                 <p className="m-0 text-[11px] text-[var(--x-secondary)]">
-                  Keep your X Bookmarks tab open. You can close this window—progress stays visible
-                  on the main screen.
+                  The extension brings your X Bookmarks tab into view while syncing so X loads all
+                  pages, and returns here automatically when finished.
                 </p>
               </div>
             ) : (
@@ -224,7 +152,7 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
             )}
             {captureJob.status === 'completed' && captureJob.capturedCount === 0 && (
               <Alert tone="warning" title="No bookmarks were captured">
-                Make sure you are signed in on X, your{' '}
+                Make sure you are signed in on{' '}
                 <a
                   href="https://x.com/i/bookmarks"
                   target="_blank"
@@ -233,8 +161,7 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
                 >
                   X Bookmarks
                 </a>{' '}
-                tab is showing your bookmarks (not Likes or Videos) and has finished loading, then
-                try <strong>Refetch All</strong> again.
+                and have at least one saved bookmark, then try <strong>Refetch All</strong> again.
               </Alert>
             )}
             {captureJob.suspectedCeiling && (

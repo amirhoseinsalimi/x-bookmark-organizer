@@ -221,7 +221,7 @@ export function BookmarkList({
   return (
     <div className="flex flex-col">
       {/* Results heading & browsing controls placed cleanly above the feed (FR-BRW-003, FR-BRW-005) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--x-border)] bg-[var(--x-bg)] px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--x-border)] bg-[var(--x-bg)] px-3 py-2 sm:px-4">
         <h2
           ref={summaryHeadingRef}
           tabIndex={-1}
@@ -273,7 +273,7 @@ export function BookmarkList({
             No bookmarks yet
           </h3>
           <p className="m-0 max-w-md text-sm text-[var(--x-muted)]">
-            Connect the browser extension to sync your X bookmarks, or import a JSON backup.
+            Sync your X bookmarks or import a JSON backup to get started.
           </p>
           <Button variant="cta" size="md" onClick={onOpenSyncModal} className="mt-1">
             Sync Bookmarks

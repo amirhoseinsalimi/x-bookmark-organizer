@@ -1,26 +1,22 @@
 /**
- * Shared system-wide constants derived from SRS v1.0.1 and ADR-0001..ADR-0006.
+ * Shared system-wide constants.
  * Pure TypeScript only (zero DOM, React, or Chrome imports per NFR-REL-003).
  */
 
-export const LOOPBACK_HOST = '127.0.0.1' as const;
-export const LOOPBACK_PORT = 6101 as const;
-export const SPA_ORIGIN = `http://${LOOPBACK_HOST}:${LOOPBACK_PORT}` as const;
-
 /**
  * Deterministic unpacked Chromium extension ID derived from the public RSA-2048
- * key pinned in apps/extension/manifest.json (ADR-0003).
+ * key pinned in apps/extension/manifest.json.
  */
 export const EXTENSION_ID = 'lmoojdjjgcampembkljnemnenejfonbe' as const;
+export const FIREFOX_ADDON_ID = 'x-bookmark-organizer@amirhoseinsalimi.dev' as const;
+export const EXTENSION_APP_PATH = 'app.html' as const;
+export const GITHUB_REPO_URL = 'https://github.com/amirhoseinsalimi/x-bookmark-organizer' as const;
 
 export const SCHEMA_VERSION = 1 as const;
 export const THEME_MIRROR_STORAGE_KEY = 'xbm.theme' as const;
-export const PAIRING_TOKEN_SESSION_KEY = 'xbm.pairingToken' as const;
 
 // Limits & safety bounds
 export const MAX_REMOTE_REMOVAL_WAVE = 25 as const;
-export const PROPOSAL_TTL_MS = 5 * 60 * 1000; // 5 minutes
-export const MAX_PAIRING_AUTH_FAILURES = 5 as const;
 
 export const QUICK_SYNC_OVERLAP_THRESHOLD = 20 as const;
 export const SUSPECTED_CEILING_MIN = 750 as const;

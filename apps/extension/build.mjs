@@ -1,18 +1,29 @@
-import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
-const distDir = resolve(rootDir, 'dist');
+const chromeDistDir = resolve(rootDir, 'dist');
+const firefoxDistDir = resolve(rootDir, 'dist-firefox');
+const webDistDir = resolve(rootDir, '../web/dist');
 const sharedEntry = resolve(rootDir, '../../packages/shared/src/index.ts');
 
+const FIREFOX_ADDON_ID = 'x-bookmark-organizer@amirhoseinsalimi.dev';
+const FIREFOX_MIN_VERSION = '128.0';
+
+if (!existsSync(resolve(webDistDir, 'app.html'))) {
+  throw new Error(
+    'Missing apps/web/dist/app.html. Run `pnpm build:web` (or `pnpm build`) before building the extension bundle.',
+  );
+}
+
 /**
- * Deterministic multi-entry MV3 build (NFR-SEC-007, CON-007):
+ * Deterministic multi-entry MV3 build for Chromium (`dist/`) and Firefox 128+ (`dist-firefox/`):
  * - Fixed output filenames (no random hashes, no timestamps).
- * - Content scripts build as self-contained IIFEs so Chromium MAIN/ISOLATED
- *   worlds never fail on relative ESM imports.
- * - Service worker & popup build as self-contained ES modules.
+ * - Content scripts build as self-contained IIFEs so MAIN/ISOLATED worlds never fail on relative ESM imports.
+ * - Background worker/event page & popup build as self-contained ES modules.
+ * - Consolidated React organizer app (app.html + assets) copied from apps/web/dist.
  */
 const entries = [
   { input: 'src/background/service-worker.ts', outFile: 'background/service-worker.js', format: 'es' },
@@ -27,8 +38,12 @@ const entries = [
   { input: 'src/popup/popup.ts', outFile: 'popup/popup.js', format: 'es' },
 ];
 
-rmSync(distDir, { recursive: true, force: true });
-mkdirSync(distDir, { recursive: true });
+rmSync(chromeDistDir, { recursive: true, force: true });
+rmSync(firefoxDistDir, { recursive: true, force: true });
+mkdirSync(chromeDistDir, { recursive: true });
+
+// Copy consolidated React organizer SPA into extension root (app.html + assets + icons + theme-init.js)
+cpSync(webDistDir, chromeDistDir, { recursive: true });
 
 for (const entry of entries) {
   await build({
@@ -40,7 +55,7 @@ for (const entry of entries) {
       },
     },
     build: {
-      outDir: distDir,
+      outDir: chromeDistDir,
       emptyOutDir: false,
       sourcemap: false,
       minify: false,
@@ -58,14 +73,42 @@ for (const entry of entries) {
   });
 }
 
-mkdirSync(resolve(distDir, 'popup'), { recursive: true });
-cpSync(resolve(rootDir, 'manifest.json'), resolve(distDir, 'manifest.json'));
-cpSync(resolve(rootDir, 'icons'), resolve(distDir, 'icons'), { recursive: true });
-cpSync(resolve(rootDir, 'src/popup/popup.html'), resolve(distDir, 'popup/popup.html'));
+mkdirSync(resolve(chromeDistDir, 'popup'), { recursive: true });
+cpSync(resolve(rootDir, 'manifest.json'), resolve(chromeDistDir, 'manifest.json'));
+cpSync(resolve(rootDir, 'icons'), resolve(chromeDistDir, 'icons'), { recursive: true });
+cpSync(resolve(rootDir, 'src/popup/popup.html'), resolve(chromeDistDir, 'popup/popup.html'));
 cpSync(
   resolve(rootDir, '../../packages/shared/src/theme/x-design-tokens.css'),
-  resolve(distDir, 'popup/x-design-tokens.css'),
+  resolve(chromeDistDir, 'popup/x-design-tokens.css'),
 );
-cpSync(resolve(rootDir, 'src/popup/popup.css'), resolve(distDir, 'popup/popup.css'));
+cpSync(resolve(rootDir, 'src/popup/popup.css'), resolve(chromeDistDir, 'popup/popup.css'));
 
-console.log('Built deterministic MV3 extension bundle in apps/extension/dist');
+// Build Firefox 128+ MV3 bundle (desktop + Android) sharing the exact same deterministic assets
+cpSync(chromeDistDir, firefoxDistDir, { recursive: true });
+const chromeManifest = JSON.parse(readFileSync(resolve(rootDir, 'manifest.json'), 'utf8'));
+const firefoxManifest = {
+  ...chromeManifest,
+  browser_specific_settings: {
+    gecko: {
+      id: FIREFOX_ADDON_ID,
+      strict_min_version: FIREFOX_MIN_VERSION,
+    },
+    gecko_android: {
+      strict_min_version: FIREFOX_MIN_VERSION,
+    },
+  },
+  background: {
+    scripts: ['background/service-worker.js'],
+    type: 'module',
+  },
+};
+delete firefoxManifest.key;
+writeFileSync(
+  resolve(firefoxDistDir, 'manifest.json'),
+  `${JSON.stringify(firefoxManifest, null, 2)}\n`,
+  'utf8',
+);
+
+console.log(
+  'Built consolidated deterministic MV3 bundles in apps/extension/dist (Chromium) and apps/extension/dist-firefox (Firefox 128+)',
+);

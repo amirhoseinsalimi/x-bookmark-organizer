@@ -499,6 +499,14 @@ try {
 }
 
 function publishBookmarksResponse(status: number, bodyText: string): void {
+  if (
+    status === 200 &&
+    (bodyContainsBookmarkTimeline(bodyText) || bodyText.includes('"instructions"'))
+  ) {
+    // Once a real timeline page has been observed, suppress subsequent SSR/Relay Page 1 re-emission
+    ssrBookmarksPublished = true;
+    stopScriptObserverIfDone();
+  }
   const maybeViewer = extractViewerFromGraphqlBody(bodyText);
   if (maybeViewer) {
     cachedViewer = mergeViewerSnapshot(cachedViewer, maybeViewer);

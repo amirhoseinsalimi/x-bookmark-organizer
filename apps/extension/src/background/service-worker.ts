@@ -3,9 +3,9 @@ import {
   BridgeRequestSchema,
   buildCanonicalTweetUrl,
   ContentRelayMessageSchema,
+  EXTENSION_APP_PATH,
   PopupMessageSchema,
-  PortAuthMessageSchema,
-  SPA_ORIGIN,
+  stripDeceptiveUnicode,
   type AccountSummary,
   type BookmarkRecord,
   type BridgeEvent,
@@ -13,33 +13,30 @@ import {
   type DriftDiagnostic,
   type HaltReason,
   type PopupMessage,
+  type RemovalProposalItem,
 } from '@xbm/shared';
 import {
   CaptureController,
   X_BOOKMARKS_PAGE_REGEX,
+  type CaptureCompletionInfo,
   type ScrollStepResult,
 } from './capture-controller.ts';
-import { RemovalController, type StepExecutionResult } from './removal-controller.ts';
 import {
-  consumeFrozenProposal,
-  freezeRemovalProposal,
+  RemovalController,
+  type RemovalWaveResult,
+  type StepExecutionResult,
+} from './removal-controller.ts';
+import {
   generateSecureHexToken,
   getSessionState,
-  rotatePairingToken,
   saveSessionState,
-  verifyAndRecordPairingToken,
-  type ExtensionSessionState,
   type SessionStorageLike,
 } from './session-store.ts';
-
-export interface ExternalSenderInfo {
-  origin?: string | undefined;
-  frameId?: number | undefined;
-}
 
 export interface InternalSenderInfo {
   id?: string | undefined;
   url?: string | undefined;
+  frameId?: number | undefined;
   tab?: { id?: number | undefined; url?: string | undefined } | undefined;
 }
 
@@ -50,10 +47,16 @@ export interface XTabStatus {
   account: AccountSummary | null;
 }
 
+export interface OpenOrganizerOptions {
+  query?: string | undefined;
+  syncMode?: 'refetch_all' | 'quick_sync' | undefined;
+}
+
 export interface ServiceWorkerRouterDeps {
   storage: SessionStorageLike;
   extensionId: string;
   extensionVersion?: string;
+  appUrlPrefix: string;
   popupUrlPrefix: string;
   findXTab: () => Promise<XTabStatus>;
   sendScrollStep: (tabId: number) => Promise<ScrollStepResult>;
@@ -64,9 +67,14 @@ export interface ServiceWorkerRouterDeps {
     expectedAccountId: string,
     username?: string,
   ) => Promise<StepExecutionResult>;
+  openXTab?: (url: string) => Promise<number>;
+  waitForXTabReady?: (tabId: number) => Promise<void>;
+  closeTab?: (tabId: number) => Promise<void>;
   reloadTab?: (tabId: number) => Promise<void>;
-  disconnectAllPorts?: () => void;
-  onPendingProposalChanged?: (pendingCount: number, requestId: string | null) => Promise<void> | void;
+  activateTab?: (tabId: number) => Promise<void>;
+  openOrFocusOrganizer?: (
+    options?: OpenOrganizerOptions,
+  ) => Promise<{ tabId: number; created: boolean }>;
   now?: () => number;
   delay?: (ms: number) => Promise<void>;
   rng?: () => number;
@@ -84,6 +92,8 @@ export type ContentRelayMessage = {
   graphqlErrorKind?: HaltReason | null;
 };
 
+const X_BOOKMARKS_START_URL = 'https://x.com/i/bookmarks';
+
 export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
   const now = deps.now ?? (() => Date.now());
   const eventSubscribers = new Set<(event: BridgeEvent) => void>();
@@ -98,15 +108,68 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
     }
   };
 
-  const revokeAllPorts = () => {
-    eventSubscribers.clear();
-    deps.disconnectAllPorts?.();
-  };
-
   const clearActiveJob = async () => {
-    const state = await getSessionState(deps.storage, now());
+    const state = await getSessionState(deps.storage);
     if (state.activeJob) {
       await saveSessionState(deps.storage, { ...state, activeJob: null });
+    }
+  };
+
+  let captureReturnTabId: number | null = null;
+  let autoOpenedCaptureTabId: number | null = null;
+  let removalReturnTabId: number | null = null;
+  let autoOpenedRemovalTabId: number | null = null;
+
+  const onCaptureComplete = async (info: CaptureCompletionInfo) => {
+    await clearActiveJob();
+    const openedTabId = autoOpenedCaptureTabId;
+    const returnTabId = captureReturnTabId;
+    autoOpenedCaptureTabId = null;
+    captureReturnTabId = null;
+
+    const keepXTabVisible =
+      info.status === 'halted' &&
+      (info.reason === 'AUTH_EXPIRED' || info.reason === 'CHALLENGE_DETECTED');
+
+    if (
+      openedTabId !== null &&
+      !keepXTabVisible &&
+      (info.status === 'completed' || info.status === 'interrupted') &&
+      deps.closeTab
+    ) {
+      await deps.closeTab(openedTabId).catch(() => {
+        // Non-fatal if user already closed the tab
+      });
+    }
+
+    if (returnTabId !== null && !keepXTabVisible && deps.activateTab) {
+      await deps.activateTab(returnTabId).catch(() => {
+        // Non-fatal if the user closed the organizer tab while capture was running
+      });
+    }
+  };
+
+  const onRemovalFinished = async (result: RemovalWaveResult) => {
+    await clearActiveJob();
+    const openedTabId = autoOpenedRemovalTabId;
+    const returnTabId = removalReturnTabId;
+    autoOpenedRemovalTabId = null;
+    removalReturnTabId = null;
+
+    const keepXTabVisible =
+      result.status === 'halted' &&
+      (result.haltReason === 'AUTH_EXPIRED' || result.haltReason === 'CHALLENGE_DETECTED');
+
+    if (openedTabId !== null && !keepXTabVisible && deps.closeTab) {
+      await deps.closeTab(openedTabId).catch(() => {
+        // Non-fatal if user already closed the tab
+      });
+    }
+
+    if (returnTabId !== null && !keepXTabVisible && deps.activateTab) {
+      await deps.activateTab(returnTabId).catch(() => {
+        // Non-fatal if organizer tab was closed
+      });
     }
   };
 
@@ -114,7 +177,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
     emitEvent,
     sendScrollStep: deps.sendScrollStep,
     getTabUrl: deps.getTabUrl,
-    onComplete: clearActiveJob,
+    onComplete: onCaptureComplete,
     ...(deps.rng ? { rng: deps.rng } : {}),
     ...(deps.noResponseTimeoutMs !== undefined
       ? { noResponseTimeoutMs: deps.noResponseTimeoutMs }
@@ -126,9 +189,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
     executeItemUnbookmark: deps.executeItemUnbookmark,
     ...(deps.delay ? { delay: deps.delay } : {}),
     ...(deps.rng ? { rng: deps.rng } : {}),
-    onWaveFinished: async () => {
-      await clearActiveJob();
-    },
+    onWaveFinished: onRemovalFinished,
   });
 
   async function stopAnyRunningJob(): Promise<void> {
@@ -140,35 +201,26 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
     }
   }
 
-  async function handleExternalMessage(
-    rawMessage: unknown,
-    sender: ExternalSenderInfo,
-  ): Promise<BridgeResponse> {
-    if (sender.origin !== SPA_ORIGIN || sender.frameId !== 0) {
-      return { ok: false, code: 'UNAUTHORIZED', message: 'Unauthorized origin or frame.' };
-    }
+  function isTrustedAppSender(sender: InternalSenderInfo): boolean {
+    if (sender.id !== deps.extensionId) return false;
+    if (sender.frameId !== undefined && sender.frameId !== 0) return false;
+    return typeof sender.url === 'string' && sender.url.startsWith(deps.appUrlPrefix);
+  }
 
+  function isTrustedPopupSender(sender: InternalSenderInfo): boolean {
+    if (sender.id !== deps.extensionId) return false;
+    return typeof sender.url === 'string' && sender.url.startsWith(deps.popupUrlPrefix);
+  }
+
+  async function handleAppRequest(
+    rawMessage: unknown,
+    sender: InternalSenderInfo,
+  ): Promise<BridgeResponse> {
     const parsed = BridgeRequestSchema.safeParse(rawMessage);
     if (!parsed.success) {
       return { ok: false, code: 'INVALID_REQUEST', message: 'Invalid bridge request envelope.' };
     }
     const req = parsed.data;
-
-    const auth = await verifyAndRecordPairingToken(deps.storage, req.pairingToken, now());
-    if (!auth.ok) {
-      if (auth.rotated) {
-        revokeAllPorts();
-      }
-      return {
-        ok: false,
-        code: 'UNAUTHORIZED',
-        message: auth.rotated
-          ? 'Pairing token was reset after repeated invalid attempts. Copy the new token from the extension popup.'
-          : 'Invalid pairing token.',
-      };
-    }
-
-    const session = auth.state;
 
     switch (req.type) {
       case 'PING_STATUS': {
@@ -182,7 +234,6 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
             : removalController.isRunning()
               ? 'removal'
               : null,
-          pendingProposalId: session.pendingProposal?.requestId ?? null,
           xTab: {
             available: xTab.available,
             onBookmarksPage: xTab.onBookmarksPage,
@@ -200,19 +251,131 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
         if (captureController.isRunning() || removalController.isRunning()) {
           return { ok: false, code: 'JOB_IN_PROGRESS', message: 'Another task is already running.' };
         }
+
         const xTab = await deps.findXTab();
-        if (!xTab.available || !xTab.onBookmarksPage || xTab.tabId === null) {
+        let targetTabId: number;
+        let autoOpened = false;
+
+        if (xTab.available && xTab.onBookmarksPage && xTab.tabId !== null) {
+          if (
+            req.expectedAccountId &&
+            xTab.account &&
+            xTab.account.accountId !== req.expectedAccountId
+          ) {
+            return {
+              ok: false,
+              code: 'ACCOUNT_MISMATCH',
+              message: `Your X tab is signed in as @${xTab.account.username}, which differs from your current workspace.`,
+              detectedAccount: xTab.account,
+            };
+          }
+          targetTabId = xTab.tabId;
+        } else if (deps.openXTab) {
+          try {
+            targetTabId = await deps.openXTab(X_BOOKMARKS_START_URL);
+            autoOpened = true;
+          } catch {
+            return {
+              ok: false,
+              code: 'NO_X_TAB',
+              message: 'Could not open X Bookmarks tab automatically.',
+            };
+          }
+        } else {
           return {
             ok: false,
             code: 'NO_X_TAB',
             message: 'Open your X Bookmarks page (https://x.com/i/bookmarks) in your browser first.',
           };
         }
-        if (
-          req.expectedAccountId &&
-          xTab.account &&
-          xTab.account.accountId !== req.expectedAccountId
-        ) {
+
+        const jobId = `cap_${generateSecureHexToken(8)}`;
+        const refreshed = await getSessionState(deps.storage);
+        await saveSessionState(deps.storage, {
+          ...refreshed,
+          activeJob: { jobId, kind: 'capture', startedAt: now() },
+        });
+
+        autoOpenedCaptureTabId = autoOpened ? targetTabId : null;
+        captureReturnTabId =
+          sender.tab?.id !== undefined && sender.tab.id !== targetTabId ? sender.tab.id : null;
+
+        const deferScrollStart = autoOpened
+          ? Boolean(deps.waitForXTabReady)
+          : Boolean(deps.reloadTab || deps.activateTab);
+
+        captureController.start({
+          jobId,
+          tabId: targetTabId,
+          mode: req.mode,
+          expectedAccountId: req.expectedAccountId,
+          ...(req.knownTweetIds ? { knownTweetIds: req.knownTweetIds } : {}),
+          deferScrollStart,
+        });
+
+        if (autoOpened) {
+          if (deps.waitForXTabReady) {
+            void (async () => {
+              await deps.waitForXTabReady?.(targetTabId).catch(() => {});
+              if (!captureController.isRunning()) return;
+              const currentUrl = await deps.getTabUrl(targetTabId);
+              if (currentUrl && /x\.com\/account\/access/i.test(currentUrl)) {
+                await captureController.halt('CHALLENGE_DETECTED');
+                return;
+              }
+              if (currentUrl && /x\.com\/(?:i\/flow\/|login)/i.test(currentUrl)) {
+                await captureController.halt('AUTH_EXPIRED');
+                return;
+              }
+              captureController.resumeScrolling();
+            })();
+          }
+        } else if (deps.activateTab || deps.reloadTab) {
+          // Bring the existing X Bookmarks tab into view once so Chromium does not pause
+          // IntersectionObserver infinite scroll in a background tab, then reload cleanly.
+          void (async () => {
+            if (deps.activateTab) {
+              await deps.activateTab(targetTabId).catch(() => {});
+            }
+            if (deps.reloadTab) {
+              await deps.reloadTab(targetTabId).catch(() => {
+                // If reload fails, scroll loop still checks tab URL and halts cleanly
+              });
+            }
+          })().finally(() => {
+            captureController.resumeScrolling();
+          });
+        }
+
+        return { ok: true, jobId };
+      }
+
+      case 'START_REMOVAL': {
+        if (captureController.isRunning() || removalController.isRunning()) {
+          return { ok: false, code: 'JOB_IN_PROGRESS', message: 'Another task is already running.' };
+        }
+
+        const seenIds = new Set<string>();
+        const sanitizedItems: RemovalProposalItem[] = [];
+        for (const item of req.items) {
+          if (seenIds.has(item.tweetId)) {
+            return {
+              ok: false,
+              code: 'INVALID_REQUEST',
+              message: 'Duplicate bookmark IDs in removal request.',
+            };
+          }
+          seenIds.add(item.tweetId);
+          sanitizedItems.push({
+            tweetId: item.tweetId,
+            username: stripDeceptiveUnicode(item.username).trim().slice(0, 50),
+            previewText: stripDeceptiveUnicode(item.previewText).trim().slice(0, 280),
+          });
+        }
+
+        // Pre-check account match if an X bookmarks tab is already open and reports a different account
+        const xTab = await deps.findXTab();
+        if (xTab.account && xTab.account.accountId !== req.accountId) {
           return {
             ok: false,
             code: 'ACCOUNT_MISMATCH',
@@ -221,70 +384,51 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
           };
         }
 
-        const jobId = `cap_${generateSecureHexToken(8)}`;
-        const refreshed = await getSessionState(deps.storage, now());
-        await saveSessionState(deps.storage, {
-          ...refreshed,
-          activeJob: { jobId, kind: 'capture', startedAt: now() },
-        });
-        captureController.start({
-          jobId,
-          tabId: xTab.tabId,
-          mode: req.mode,
-          expectedAccountId: req.expectedAccountId,
-          ...(req.knownTweetIds ? { knownTweetIds: req.knownTweetIds } : {}),
-          deferScrollStart: Boolean(deps.reloadTab),
-        });
-        // Reload bookmarks tab cleanly and wait for load completion before starting scroll steps
-        if (deps.reloadTab) {
-          void deps
-            .reloadTab(xTab.tabId)
-            .catch(() => {
-              // If reload fails, scroll loop still checks tab URL and halts cleanly
-            })
-            .finally(() => {
-              captureController.resumeScrolling();
-            });
-        }
-        return { ok: true, jobId };
-      }
+        let targetTabId: number;
+        let autoOpened = false;
 
-      case 'PROPOSE_REMOVAL': {
-        if (captureController.isRunning() || removalController.isRunning()) {
-          return { ok: false, code: 'JOB_IN_PROGRESS', message: 'Another task is already running.' };
-        }
-        const frozen = await freezeRemovalProposal(deps.storage, req.accountId, req.items, now());
-        if (!frozen.ok) {
+        if (deps.openXTab) {
+          try {
+            targetTabId = await deps.openXTab('about:blank');
+            autoOpened = true;
+          } catch {
+            return {
+              ok: false,
+              code: 'NO_X_TAB',
+              message: 'Could not open an X tab automatically to remove bookmarks.',
+            };
+          }
+        } else if (xTab.available && xTab.tabId !== null) {
+          targetTabId = xTab.tabId;
+        } else {
           return {
             ok: false,
-            code: 'INVALID_REQUEST',
-            message: 'Could not prepare removal request.',
+            code: 'NO_X_TAB',
+            message: 'Open X in your browser first.',
           };
         }
-        emitEvent({
-          type: 'PROPOSAL_STATUS',
-          requestId: frozen.proposal.requestId,
-          status: 'awaiting_popup',
-        });
-        void Promise.resolve(
-          deps.onPendingProposalChanged?.(req.items.length, frozen.proposal.requestId),
-        ).catch(() => {
-          // Non-fatal if browser blocks programmatic popup opening
-        });
-        return {
-          ok: true,
-          requestId: frozen.proposal.requestId,
-          expiresAt: frozen.proposal.expiresAt,
-        };
-      }
 
-      case 'CANCEL_PROPOSAL': {
-        if (session.pendingProposal?.requestId === req.requestId) {
-          await saveSessionState(deps.storage, { ...session, pendingProposal: null });
-          emitEvent({ type: 'PROPOSAL_STATUS', requestId: req.requestId, status: 'rejected' });
-          void Promise.resolve(deps.onPendingProposalChanged?.(0, null)).catch(() => {});
-        }
-        return { ok: true };
+        const jobId = `rem_${generateSecureHexToken(8)}`;
+        const requestId = `req_${generateSecureHexToken(8)}`;
+        const state = await getSessionState(deps.storage);
+        await saveSessionState(deps.storage, {
+          ...state,
+          activeJob: { jobId, kind: 'removal', startedAt: now() },
+        });
+
+        autoOpenedRemovalTabId = autoOpened ? targetTabId : null;
+        removalReturnTabId =
+          sender.tab?.id !== undefined && sender.tab.id !== targetTabId ? sender.tab.id : null;
+
+        void removalController.executeWave({
+          jobId,
+          requestId,
+          tabId: targetTabId,
+          accountId: req.accountId,
+          items: sanitizedItems,
+        });
+
+        return { ok: true, jobId, requestId };
       }
     }
   }
@@ -297,10 +441,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
       return { ok: false, code: 'UNAUTHORIZED' };
     }
 
-    const isPopup =
-      typeof sender.url === 'string' && sender.url.startsWith(deps.popupUrlPrefix);
-
-    if (isPopup) {
+    if (isTrustedPopupSender(sender)) {
       const parsedPopup = PopupMessageSchema.safeParse(rawMessage);
       if (!parsedPopup.success) {
         return { ok: false, code: 'INVALID_REQUEST' };
@@ -308,66 +449,55 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
       const msg = parsedPopup.data;
       switch (msg.type) {
         case 'POPUP_GET_STATE': {
-          const state = await getSessionState(deps.storage, now());
-          return { ok: true, state };
+          const [state, xTab] = await Promise.all([
+            getSessionState(deps.storage),
+            deps.findXTab(),
+          ]);
+          const activeJob = captureController.isRunning()
+            ? 'capture'
+            : removalController.isRunning()
+              ? 'removal'
+              : null;
+          return {
+            ok: true,
+            state: {
+              ...state,
+              activeJob: activeJob ? state.activeJob : null,
+            },
+            activeJob,
+            extensionVersion: deps.extensionVersion ?? null,
+            xTab: {
+              available: xTab.available,
+              onBookmarksPage: xTab.onBookmarksPage,
+              account: xTab.account,
+            },
+          };
         }
-        case 'POPUP_ROTATE_TOKEN': {
-          const state = await rotatePairingToken(deps.storage, now());
-          revokeAllPorts();
-          return { ok: true, state };
-        }
-        case 'POPUP_REJECT_PROPOSAL': {
-          const state = await getSessionState(deps.storage, now());
-          if (state.pendingProposal?.requestId === msg.requestId) {
-            await saveSessionState(deps.storage, { ...state, pendingProposal: null });
-            emitEvent({ type: 'PROPOSAL_STATUS', requestId: msg.requestId, status: 'rejected' });
-            void Promise.resolve(deps.onPendingProposalChanged?.(0, null)).catch(() => {});
-          }
+        case 'POPUP_OPEN_ORGANIZER': {
+          await deps.openOrFocusOrganizer?.({
+            ...(msg.query ? { query: msg.query } : {}),
+          });
           return { ok: true };
         }
-        case 'POPUP_CONFIRM_PROPOSAL': {
-          // Pre-check busy state, X tab availability, and account match BEFORE consuming proposal
-          const preState = await getSessionState(deps.storage, now());
-          const pending = preState.pendingProposal;
-          if (!pending || pending.requestId !== msg.requestId || pending.consumed) {
-            return { ok: false, code: 'PROPOSAL_NOT_FOUND' };
-          }
-          if (now() >= pending.expiresAt) {
-            await saveSessionState(deps.storage, { ...preState, pendingProposal: null });
-            void Promise.resolve(deps.onPendingProposalChanged?.(0, null)).catch(() => {});
-            return { ok: false, code: 'PROPOSAL_EXPIRED' };
-          }
+        case 'POPUP_TRIGGER_SYNC': {
           if (captureController.isRunning() || removalController.isRunning()) {
             return { ok: false, code: 'JOB_IN_PROGRESS' };
           }
-          const xTab = await deps.findXTab();
-          if (!xTab.available || xTab.tabId === null) {
-            return { ok: false, code: 'NO_X_TAB' };
+          const opened = await deps.openOrFocusOrganizer?.({ syncMode: msg.mode });
+          if (opened && !opened.created) {
+            emitEvent({ type: 'TRIGGER_SYNC', mode: msg.mode });
           }
-          if (xTab.account && xTab.account.accountId !== pending.accountId) {
-            return { ok: false, code: 'ACCOUNT_MISMATCH' };
-          }
-
-          const consumed = await consumeFrozenProposal(deps.storage, msg.requestId, now());
-          if (!consumed.ok) {
-            return { ok: false, code: consumed.code };
-          }
-          const jobId = `rem_${generateSecureHexToken(8)}`;
-          const state = await getSessionState(deps.storage, now());
-          await saveSessionState(deps.storage, {
-            ...state,
-            activeJob: { jobId, kind: 'removal', startedAt: now() },
-          });
-          emitEvent({
-            type: 'PROPOSAL_STATUS',
-            requestId: consumed.proposal.requestId,
-            status: 'confirmed',
-          });
-          void Promise.resolve(deps.onPendingProposalChanged?.(0, null)).catch(() => {});
-          void removalController.executeFrozenWave(jobId, xTab.tabId, consumed.proposal);
-          return { ok: true, jobId };
+          return { ok: true };
+        }
+        case 'POPUP_STOP_JOB': {
+          await stopAnyRunningJob();
+          return { ok: true };
         }
       }
+    }
+
+    if (isTrustedAppSender(sender)) {
+      return handleAppRequest(rawMessage, sender);
     }
 
     const tabUrl = sender.tab?.url;
@@ -405,22 +535,8 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
     return { ok: false, code: 'UNAUTHORIZED' };
   }
 
-  async function authenticateExternalPort(
-    firstMessage: unknown,
-    sender: ExternalSenderInfo,
-  ): Promise<{ ok: boolean; state?: ExtensionSessionState }> {
-    if (sender.origin !== SPA_ORIGIN || sender.frameId !== 0) {
-      return { ok: false };
-    }
-    const parsed = PortAuthMessageSchema.safeParse(firstMessage);
-    if (!parsed.success) {
-      return { ok: false };
-    }
-    const auth = await verifyAndRecordPairingToken(deps.storage, parsed.data.pairingToken, now());
-    if (!auth.ok && auth.rotated) {
-      revokeAllPorts();
-    }
-    return auth.ok ? { ok: true, state: auth.state } : { ok: false };
+  function isTrustedPortSender(sender: InternalSenderInfo): boolean {
+    return isTrustedAppSender(sender) || isTrustedPopupSender(sender);
   }
 
   function subscribeEvents(listener: (event: BridgeEvent) => void): () => void {
@@ -429,14 +545,17 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
   }
 
   return {
-    handleExternalMessage,
     handleInternalMessage,
-    authenticateExternalPort,
+    isTrustedPortSender,
     subscribeEvents,
     captureController,
     removalController,
   };
 }
+
+const extRuntime: typeof chrome =
+  (globalThis as unknown as { browser?: typeof chrome }).browser ??
+  (typeof chrome !== 'undefined' ? chrome : (undefined as unknown as typeof chrome));
 
 function waitForTabComplete(tabId: number, timeoutMs = 8000): Promise<void> {
   return new Promise((resolve) => {
@@ -445,7 +564,7 @@ function waitForTabComplete(tabId: number, timeoutMs = 8000): Promise<void> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
+      extRuntime.tabs.onUpdated.removeListener(onUpdated);
       resolve();
     };
     const onUpdated = (updatedId: number, info: { status?: string }) => {
@@ -454,7 +573,7 @@ function waitForTabComplete(tabId: number, timeoutMs = 8000): Promise<void> {
       }
     };
     const timer = setTimeout(finish, timeoutMs);
-    chrome.tabs.onUpdated.addListener(onUpdated);
+    extRuntime.tabs.onUpdated.addListener(onUpdated);
   });
 }
 
@@ -479,7 +598,7 @@ function waitForTweetTabComplete(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
+      extRuntime.tabs.onUpdated.removeListener(onUpdated);
       resolve();
     };
     const onUpdated = (
@@ -494,99 +613,116 @@ function waitForTweetTabComplete(
       }
     };
     const timer = setTimeout(finish, timeoutMs);
-    chrome.tabs.onUpdated.addListener(onUpdated);
+    extRuntime.tabs.onUpdated.addListener(onUpdated);
   });
 }
 
-if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) {
-  // Enforce TRUSTED_CONTEXTS isolation so content scripts can never read session pairing token (SEC m-5)
-  if (typeof chrome.storage.session.setAccessLevel === 'function') {
-    void chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+if (typeof extRuntime !== 'undefined' && extRuntime.runtime && extRuntime.storage?.session) {
+  if (typeof extRuntime.storage.session.setAccessLevel === 'function') {
+    void extRuntime.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   }
 
-  const activePorts = new Set<chrome.runtime.Port>();
-  let confirmWindowId: number | null = null;
+  const appUrl = extRuntime.runtime.getURL(EXTENSION_APP_PATH);
+  const popupUrlPrefix = extRuntime.runtime.getURL('popup/');
+  const isFirefox = appUrl.startsWith('moz-extension://');
 
-  if (chrome.windows?.onRemoved) {
-    chrome.windows.onRemoved.addListener((closedId) => {
-      if (closedId === confirmWindowId) {
-        confirmWindowId = null;
+  async function openOrFocusOrganizer(
+    options?: OpenOrganizerOptions,
+  ): Promise<{ tabId: number; created: boolean }> {
+    const query = options?.query?.trim();
+    const syncMode = options?.syncMode;
+
+    const buildUrl = (): string => {
+      const url = new URL(appUrl);
+      if (query) url.searchParams.set('q', query);
+      if (syncMode) url.searchParams.set('sync', syncMode);
+      return url.toString();
+    };
+
+    let existingTabs: chrome.tabs.Tab[] = [];
+    try {
+      existingTabs = await extRuntime.tabs.query({ url: `${appUrl}*` });
+    } catch {
+      existingTabs = [];
+    }
+    if (existingTabs.length === 0) {
+      const allTabs = await extRuntime.tabs.query({}).catch(() => [] as chrome.tabs.Tab[]);
+      existingTabs = allTabs.filter((t) => typeof t.url === 'string' && t.url.startsWith(appUrl));
+    }
+    const existing = existingTabs.find((t) => t.id !== undefined);
+
+    if (existing && existing.id !== undefined) {
+      const updateProps: chrome.tabs.UpdateProperties = { active: true };
+      if (query) {
+        const nextUrl = new URL(existing.url ?? appUrl);
+        nextUrl.searchParams.set('q', query);
+        updateProps.url = nextUrl.toString();
       }
-    });
+      await extRuntime.tabs.update(existing.id, updateProps);
+      if (existing.windowId !== undefined && extRuntime.windows?.update) {
+        await extRuntime.windows.update(existing.windowId, { focused: true }).catch(() => {});
+      }
+      return { tabId: existing.id, created: false };
+    }
+
+    const created = await extRuntime.tabs.create({ url: buildUrl(), active: true });
+    if (created.windowId !== undefined && extRuntime.windows?.update) {
+      await extRuntime.windows.update(created.windowId, { focused: true }).catch(() => {});
+    }
+    return { tabId: created.id ?? -1, created: true };
   }
 
   const router = createServiceWorkerRouter({
-    storage: chrome.storage.session as unknown as SessionStorageLike,
-    extensionId: chrome.runtime.id,
-    extensionVersion: chrome.runtime.getManifest().version,
-    popupUrlPrefix: chrome.runtime.getURL('popup/'),
-    async onPendingProposalChanged(pendingCount: number): Promise<void> {
-      try {
-        if (chrome.action?.setBadgeText) {
-          await chrome.action.setBadgeText({ text: pendingCount > 0 ? String(pendingCount) : '' });
-          if (pendingCount > 0 && chrome.action.setBadgeBackgroundColor) {
-            await chrome.action.setBadgeBackgroundColor({ color: '#F4212E' });
-          }
-        }
-      } catch {
-        // Ignore badge failures
+    storage: extRuntime.storage.session as unknown as SessionStorageLike,
+    extensionId: extRuntime.runtime.id,
+    extensionVersion: extRuntime.runtime.getManifest().version,
+    appUrlPrefix: appUrl,
+    popupUrlPrefix,
+    openOrFocusOrganizer,
+    async openXTab(url: string): Promise<number> {
+      // Firefox rejects explicit "about:blank" in tabs.create; omit url to open a clean blank tab
+      const createProps: chrome.tabs.CreateProperties =
+        url === 'about:blank' ? { active: true } : { url, active: true };
+      const created = await extRuntime.tabs.create(createProps);
+      if (created.windowId !== undefined && extRuntime.windows?.update) {
+        await extRuntime.windows.update(created.windowId, { focused: true }).catch(() => {});
       }
-
-      if (pendingCount <= 0) {
-        return;
+      if (created.id === undefined) {
+        throw new Error('Could not create X tab.');
       }
-
-      // 1. Try opening the native toolbar extension popup directly (Chrome 127+)
+      return created.id;
+    },
+    async waitForXTabReady(tabId: number): Promise<void> {
+      await waitForTabComplete(tabId, 15_000);
+      // Allow X's SPA bundle to hydrate and emit Page 1 before sending first scroll step
+      await new Promise((r) => setTimeout(r, 1200));
+    },
+    async closeTab(tabId: number): Promise<void> {
       try {
-        if (typeof chrome.action?.openPopup === 'function') {
-          await chrome.action.openPopup();
-          return;
-        }
+        await extRuntime.tabs.remove(tabId);
       } catch {
-        // Fall back to a focused extension popup window when browser blocks openPopup()
-      }
-
-      // 2. Fallback: open popup/popup.html in a compact focused extension popup window
-      try {
-        if (confirmWindowId !== null) {
-          try {
-            await chrome.windows.update(confirmWindowId, { focused: true });
-            return;
-          } catch {
-            confirmWindowId = null;
-          }
-        }
-        const win = await chrome.windows.create({
-          url: chrome.runtime.getURL('popup/popup.html?confirm=1'),
-          type: 'popup',
-          width: 416,
-          height: 520,
-          focused: true,
-        });
-        confirmWindowId = win?.id ?? null;
-      } catch {
-        // User can still open the toolbar popup manually using the red badge
+        // Ignore if already closed
       }
     },
-    disconnectAllPorts() {
-      for (const port of activePorts) {
-        try {
-          port.disconnect();
-        } catch {
-          // ignore
+    async activateTab(tabId: number): Promise<void> {
+      try {
+        const updated = await extRuntime.tabs.update(tabId, { active: true });
+        if (updated?.windowId !== undefined && extRuntime.windows?.update) {
+          await extRuntime.windows.update(updated.windowId, { focused: true }).catch(() => {});
         }
+      } catch {
+        // Ignore if tab cannot be activated
       }
-      activePorts.clear();
     },
     async reloadTab(tabId: number): Promise<void> {
       const loadedPromise = waitForTabComplete(tabId, 12_000);
-      await chrome.tabs.reload(tabId);
+      await extRuntime.tabs.reload(tabId);
       await loadedPromise;
       // Allow X's SPA bundle to hydrate and emit Page 1 before sending first scroll step
       await new Promise((r) => setTimeout(r, 1200));
     },
     async findXTab(): Promise<XTabStatus> {
-      const allTabs = await chrome.tabs.query({});
+      const allTabs = await extRuntime.tabs.query({});
       const xTabs = allTabs.filter(
         (t) => typeof t.url === 'string' && t.url.startsWith('https://x.com/'),
       );
@@ -598,7 +734,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
       let account: AccountSummary | null = null;
       if (bookmarksTab && chosen.id !== undefined) {
         try {
-          const resp = (await chrome.tabs.sendMessage(chosen.id, {
+          const resp = (await extRuntime.tabs.sendMessage(chosen.id, {
             type: 'XBM_GET_VIEWER_ACCOUNT',
           })) as { ok?: boolean; account?: unknown } | undefined;
           const parsedAcc = AccountSummarySchema.safeParse(resp?.account);
@@ -623,7 +759,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
     },
     async sendScrollStep(tabId: number): Promise<ScrollStepResult> {
       try {
-        const resp = (await chrome.tabs.sendMessage(tabId, { type: 'XBM_SCROLL_STEP' })) as
+        const resp = (await extRuntime.tabs.sendMessage(tabId, { type: 'XBM_SCROLL_STEP' })) as
           | { ok?: boolean; atBottom?: boolean }
           | undefined;
         return { ok: resp?.ok !== false, atBottom: Boolean(resp?.atBottom) };
@@ -633,7 +769,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
     },
     async getTabUrl(tabId: number): Promise<string | undefined> {
       try {
-        const tab = await chrome.tabs.get(tabId);
+        const tab = await extRuntime.tabs.get(tabId);
         return tab.url;
       } catch {
         return undefined;
@@ -649,17 +785,19 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
         const targetUrl =
           buildCanonicalTweetUrl(tweetId, username) ?? `https://x.com/i/web/status/${tweetId}`;
         const loadedPromise = waitForTweetTabComplete(tabId, tweetId, 15_000);
-        await chrome.tabs.update(tabId, { url: targetUrl });
+        await extRuntime.tabs.update(tabId, { url: targetUrl });
         await loadedPromise;
         // Brief hydration wait for X React article tree to mount
         await new Promise((r) => setTimeout(r, 900));
 
-        const tab = await chrome.tabs.get(tabId);
+        const tab = await extRuntime.tabs.get(tabId);
         const currentUrl = tab.url ?? '';
         if (/x\.com\/account\/access|x\.com\/i\/flow\/|x\.com\/login/i.test(currentUrl)) {
           return {
             kind: 'Halt',
-            haltReason: 'CHALLENGE_DETECTED',
+            haltReason: /x\.com\/account\/access/i.test(currentUrl)
+              ? 'CHALLENGE_DETECTED'
+              : 'AUTH_EXPIRED',
             reason: 'X redirected to a login or verification challenge page.',
           };
         }
@@ -669,7 +807,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
         let detectedAccountId: string | null = null;
         let reactHydrated = false;
         try {
-          const viewerResults = await chrome.scripting.executeScript({
+          const viewerResults = await extRuntime.scripting.executeScript({
             target: { tabId },
             world: 'MAIN',
             args: [tweetId],
@@ -837,11 +975,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
           reactHydrated = false;
         }
 
-        await chrome.scripting.executeScript({
+        await extRuntime.scripting.executeScript({
           target: { tabId },
           files: ['content/x-unbookmark-step.js'],
         });
-        const results = await chrome.scripting.executeScript({
+        const results = await extRuntime.scripting.executeScript({
           target: { tabId },
           func: (
             tid: string,
@@ -897,51 +1035,72 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.storage?.session) 
     },
   });
 
-  chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-    void router.handleExternalMessage(message, sender).then(sendResponse);
-    return true;
-  });
-
-  chrome.runtime.onConnectExternal.addListener((port) => {
-    if (port.name !== 'xbm-events') {
+  extRuntime.runtime.onConnect.addListener((port) => {
+    if (port.name !== 'xbm-events' || !router.isTrustedPortSender(port.sender ?? {})) {
       port.disconnect();
       return;
     }
-    let authenticated = false;
-    let unsubscribe: (() => void) | null = null;
-    const authTimeout = setTimeout(() => {
-      if (!authenticated) port.disconnect();
-    }, 2000);
-
-    port.onMessage.addListener((msg) => {
-      if (authenticated) return;
-      void router.authenticateExternalPort(msg, port.sender ?? {}).then((res) => {
-        clearTimeout(authTimeout);
-        if (!res.ok) {
-          port.disconnect();
-          return;
-        }
-        authenticated = true;
-        activePorts.add(port);
-        unsubscribe = router.subscribeEvents((event) => {
-          try {
-            port.postMessage(event);
-          } catch {
-            port.disconnect();
-          }
-        });
-      });
+    const unsubscribe = router.subscribeEvents((event) => {
+      try {
+        port.postMessage(event);
+      } catch {
+        port.disconnect();
+      }
     });
-
     port.onDisconnect.addListener(() => {
-      clearTimeout(authTimeout);
-      activePorts.delete(port);
-      unsubscribe?.();
+      unsubscribe();
     });
   });
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  extRuntime.runtime.onMessage.addListener((message, sender, sendResponse) => {
     void router.handleInternalMessage(message, sender).then(sendResponse);
     return true;
   });
+
+  if (extRuntime.commands?.onCommand) {
+    extRuntime.commands.onCommand.addListener((command) => {
+      if (command === 'open-organizer') {
+        void openOrFocusOrganizer();
+      }
+    });
+  }
+
+  if (extRuntime.omnibox?.onInputChanged) {
+    extRuntime.omnibox.onInputChanged.addListener((text, suggest) => {
+      const trimmed = text.trim();
+      const escaped = trimmed
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      if (trimmed.length > 0) {
+        suggest([
+          {
+            content: trimmed,
+            // Firefox renders omnibox descriptions as plain text, while Chromium supports <match> markup
+            description: isFirefox
+              ? `Search X bookmarks for "${trimmed}"`
+              : `Search X bookmarks for <match>${escaped}</match>`,
+          },
+          {
+            content: '',
+            description: 'Open X Bookmark Organizer',
+          },
+        ]);
+      } else {
+        suggest([
+          {
+            content: '',
+            description: 'Open X Bookmark Organizer (or type a search query)',
+          },
+        ]);
+      }
+    });
+  }
+
+  if (extRuntime.omnibox?.onInputEntered) {
+    extRuntime.omnibox.onInputEntered.addListener((text) => {
+      const trimmed = text.trim();
+      void openOrFocusOrganizer(trimmed.length > 0 ? { query: trimmed } : undefined);
+    });
+  }
 }

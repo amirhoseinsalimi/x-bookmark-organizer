@@ -2,11 +2,17 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EXTENSION_ID, SPA_ORIGIN } from '@xbm/shared';
+import { EXTENSION_APP_PATH, EXTENSION_ID, FIREFOX_ADDON_ID } from '@xbm/shared';
 
 const REPO_ROOT = resolve(__dirname, '../..');
 const SOURCE_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/manifest.json');
-const BUILT_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist/manifest.json');
+const BUILT_CHROME_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist/manifest.json');
+const BUILT_CHROME_APP_HTML_PATH = resolve(REPO_ROOT, `apps/extension/dist/${EXTENSION_APP_PATH}`);
+const BUILT_FIREFOX_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist-firefox/manifest.json');
+const BUILT_FIREFOX_APP_HTML_PATH = resolve(
+  REPO_ROOT,
+  `apps/extension/dist-firefox/${EXTENSION_APP_PATH}`,
+);
 const EXT_PACKAGE_PATH = resolve(REPO_ROOT, 'apps/extension/package.json');
 const WEB_PACKAGE_PATH = resolve(REPO_ROOT, 'apps/web/package.json');
 const GITIGNORE_PATH = resolve(REPO_ROOT, '.gitignore');
@@ -16,10 +22,17 @@ interface ManifestShape {
   manifest_version: number;
   version?: string;
   key?: string;
+  background?: { service_worker?: string; scripts?: string[]; type?: string };
+  browser_specific_settings?: {
+    gecko?: { id?: string; strict_min_version?: string };
+    gecko_android?: { strict_min_version?: string };
+  };
   permissions?: string[];
   host_permissions?: string[];
+  commands?: Record<string, { suggested_key?: Record<string, string>; description?: string }>;
+  omnibox?: { keyword?: string };
   content_scripts?: Array<{ matches?: string[]; js?: string[]; world?: string }>;
-  externally_connectable?: { ids?: string[]; matches?: string[] };
+  externally_connectable?: unknown;
   content_security_policy?: { extension_pages?: string };
 }
 
@@ -29,26 +42,38 @@ function deriveChromiumExtensionId(publicKeyBase64: string): string {
   return [...hex].map((ch) => String.fromCharCode(97 + Number.parseInt(ch, 16))).join('');
 }
 
-function assertLeastPrivilegeManifest(manifest: ManifestShape): void {
+function parseCspDirectives(csp: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const part of csp.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const spaceIdx = trimmed.indexOf(' ');
+    if (spaceIdx < 0) continue;
+    map.set(trimmed.slice(0, spaceIdx), trimmed.slice(spaceIdx + 1).trim());
+  }
+  return map;
+}
+
+function assertSharedLeastPrivilegeManifest(manifest: ManifestShape): void {
   expect(manifest.manifest_version).toBe(3);
 
-  // Deterministic pinned public key -> matches shared EXTENSION_ID (ADR-0003)
-  expect(typeof manifest.key).toBe('string');
-  expect(deriveChromiumExtensionId(manifest.key ?? '')).toBe(EXTENSION_ID);
-
-  // Minimal permissions only; strictly prohibit cookies/tabs/debugger/webRequestBlocking/history (IF-003)
+  // Minimal permissions only; strictly prohibit cookies/tabs/debugger/webRequestBlocking/history/activeTab
   const permissions = manifest.permissions ?? [];
   expect(permissions).toEqual(['storage', 'scripting']);
   for (const forbidden of ['cookies', 'tabs', 'debugger', 'webRequestBlocking', 'history', 'activeTab']) {
     expect(permissions).not.toContain(forbidden);
   }
 
-  // Host permissions scoped strictly to https://x.com/* (IF-003)
+  // Host permissions scoped strictly to https://x.com/*
   const hostPermissions = manifest.host_permissions ?? [];
   expect(hostPermissions).toEqual(['https://x.com/*']);
   expect(hostPermissions).not.toContain('<all_urls>');
 
-  // Content scripts restricted strictly to /i/bookmarks* & /i/history* (never /messages* or /settings*) (IF-003, DEC-031)
+  // Navigation ergonomics: keyboard command + omnibox keyword
+  expect(manifest.commands?.['open-organizer']?.suggested_key?.default).toBe('Alt+Shift+B');
+  expect(manifest.omnibox?.keyword).toBe('xbm');
+
+  // Content scripts restricted strictly to /i/bookmarks* & /i/history* (never /messages* or /settings*)
   const scripts = manifest.content_scripts ?? [];
   expect(scripts.length).toBe(2);
   for (const cs of scripts) {
@@ -61,36 +86,68 @@ function assertLeastPrivilegeManifest(manifest: ManifestShape): void {
   }
   expect(scripts.map((s) => s.world).sort()).toEqual(['ISOLATED', 'MAIN']);
 
-  // externally_connectable pinned to exact loopback origin & zero third-party extension IDs (IF-002)
-  expect(manifest.externally_connectable?.ids).toEqual([]);
-  expect(manifest.externally_connectable?.matches).toEqual([`${SPA_ORIGIN}/*`]);
+  // No externally_connectable now that the organizer app lives inside the extension itself
+  expect(manifest.externally_connectable).toBeUndefined();
 
-  // Strict extension_pages CSP (NFR-SEC-004)
+  // Strict extension_pages CSP: script-src 'self', connect-src 'none', allowlisted X media hosts only
   const csp = manifest.content_security_policy?.extension_pages ?? '';
-  expect(csp).toContain("default-src 'none'");
-  expect(csp).toContain("script-src 'self'");
-  expect(csp).toContain("style-src 'self'");
-  expect(csp).toContain("connect-src 'none'");
-  expect(csp).toContain("object-src 'none'");
-  expect(csp).not.toContain('unsafe-inline');
+  const directives = parseCspDirectives(csp);
+  expect(directives.get('default-src')).toBe("'none'");
+  expect(directives.get('script-src')).toBe("'self'");
+  expect(directives.get('font-src')).toBe("'self'");
+  expect(directives.get('img-src')).toBe("'self' https://pbs.twimg.com https://abs.twimg.com");
+  expect(directives.get('media-src')).toBe('https://video.twimg.com');
+  expect(directives.get('connect-src')).toBe("'none'");
+  expect(directives.get('object-src')).toBe("'none'");
+  expect(directives.get('base-uri')).toBe("'none'");
   expect(csp).not.toContain('unsafe-eval');
+  expect(directives.get('script-src')).not.toContain('unsafe-inline');
 }
 
-describe('MV3 Manifest & Repository Privacy Audit (IF-002, IF-003, NFR-SEC-004, NFR-SEC-007, NFR-SEC-008)', () => {
-  it('enforces least-privilege permissions, pinned ID, and strict CSP in source manifest.json', () => {
+function assertChromiumManifest(manifest: ManifestShape): void {
+  assertSharedLeastPrivilegeManifest(manifest);
+  expect(typeof manifest.key).toBe('string');
+  expect(deriveChromiumExtensionId(manifest.key ?? '')).toBe(EXTENSION_ID);
+  expect(manifest.background?.service_worker).toBe('background/service-worker.js');
+  expect(manifest.background?.type).toBe('module');
+}
+
+function assertFirefoxManifest(manifest: ManifestShape): void {
+  assertSharedLeastPrivilegeManifest(manifest);
+  expect(manifest.key).toBeUndefined();
+  expect(manifest.background?.service_worker).toBeUndefined();
+  expect(manifest.background?.scripts).toEqual(['background/service-worker.js']);
+  expect(manifest.background?.type).toBe('module');
+  expect(manifest.browser_specific_settings?.gecko?.id).toBe(FIREFOX_ADDON_ID);
+  expect(manifest.browser_specific_settings?.gecko?.strict_min_version).toBe('128.0');
+  expect(manifest.browser_specific_settings?.gecko_android?.strict_min_version).toBe('128.0');
+}
+
+describe('MV3 Manifest & Consolidated Extension Security Audit (Chromium & Firefox)', () => {
+  it('enforces least-privilege permissions, pinned ID, commands/omnibox, and strict CSP in source manifest.json', () => {
     const manifest = JSON.parse(readFileSync(SOURCE_MANIFEST_PATH, 'utf8')) as ManifestShape;
-    assertLeastPrivilegeManifest(manifest);
+    assertChromiumManifest(manifest);
   });
 
-  it('enforces identical least-privilege constraints in built dist/manifest.json when built', () => {
-    if (!existsSync(BUILT_MANIFEST_PATH)) {
+  it('enforces identical least-privilege constraints and bundles app.html in Chromium dist/ when built', () => {
+    if (!existsSync(BUILT_CHROME_MANIFEST_PATH)) {
       return;
     }
-    const manifest = JSON.parse(readFileSync(BUILT_MANIFEST_PATH, 'utf8')) as ManifestShape;
-    assertLeastPrivilegeManifest(manifest);
+    const manifest = JSON.parse(readFileSync(BUILT_CHROME_MANIFEST_PATH, 'utf8')) as ManifestShape;
+    assertChromiumManifest(manifest);
+    expect(existsSync(BUILT_CHROME_APP_HTML_PATH)).toBe(true);
   });
 
-  it('keeps extension manifest.json version in lockstep with apps/extension/package.json and valid SemVer for both packages', () => {
+  it('generates a valid Firefox 128+ MV3 manifest (desktop + Android) and bundles app.html in dist-firefox/ when built', () => {
+    if (!existsSync(BUILT_FIREFOX_MANIFEST_PATH)) {
+      return;
+    }
+    const manifest = JSON.parse(readFileSync(BUILT_FIREFOX_MANIFEST_PATH, 'utf8')) as ManifestShape;
+    assertFirefoxManifest(manifest);
+    expect(existsSync(BUILT_FIREFOX_APP_HTML_PATH)).toBe(true);
+  });
+
+  it('keeps extension manifest.json, apps/extension/package.json, and apps/web/package.json versions in unified lockstep', () => {
     const manifest = JSON.parse(readFileSync(SOURCE_MANIFEST_PATH, 'utf8')) as ManifestShape;
     const extPkg = JSON.parse(readFileSync(EXT_PACKAGE_PATH, 'utf8')) as { version: string };
     const webPkg = JSON.parse(readFileSync(WEB_PACKAGE_PATH, 'utf8')) as { version: string };
@@ -98,14 +155,21 @@ describe('MV3 Manifest & Repository Privacy Audit (IF-002, IF-003, NFR-SEC-004, 
     expect(extPkg.version).toMatch(SEMVER_REGEX);
     expect(webPkg.version).toMatch(SEMVER_REGEX);
     expect(manifest.version).toBe(extPkg.version);
+    expect(webPkg.version).toBe(extPkg.version);
 
-    if (existsSync(BUILT_MANIFEST_PATH)) {
-      const builtManifest = JSON.parse(readFileSync(BUILT_MANIFEST_PATH, 'utf8')) as ManifestShape;
+    if (existsSync(BUILT_CHROME_MANIFEST_PATH)) {
+      const builtManifest = JSON.parse(readFileSync(BUILT_CHROME_MANIFEST_PATH, 'utf8')) as ManifestShape;
       expect(builtManifest.version).toBe(extPkg.version);
+    }
+    if (existsSync(BUILT_FIREFOX_MANIFEST_PATH)) {
+      const builtFfManifest = JSON.parse(
+        readFileSync(BUILT_FIREFOX_MANIFEST_PATH, 'utf8'),
+      ) as ManifestShape;
+      expect(builtFfManifest.version).toBe(extPkg.version);
     }
   });
 
-  it('protects private bookmark exports and secrets in .gitignore (NFR-SEC-008)', () => {
+  it('protects private bookmark exports and secrets in .gitignore', () => {
     const gitignore = readFileSync(GITIGNORE_PATH, 'utf8');
     expect(gitignore).toContain('*bookmarks*.json');
     expect(gitignore).toContain('*PRIVATE*.json');
@@ -113,5 +177,6 @@ describe('MV3 Manifest & Repository Privacy Audit (IF-002, IF-003, NFR-SEC-004, 
     expect(gitignore).toContain('*.key');
     expect(gitignore).toContain('*.pem');
     expect(gitignore).toContain('dist/');
+    expect(gitignore).toContain('dist-firefox/');
   });
 });

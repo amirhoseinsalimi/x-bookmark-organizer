@@ -60,6 +60,7 @@ export interface QuotedTweet {
   text: string;
   tweetCreatedAt: string | null;
   hasMedia: boolean;
+  media?: MediaItem[];
   availabilityStatus: AvailabilityStatus;
 }
 

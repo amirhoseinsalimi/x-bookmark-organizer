@@ -179,11 +179,39 @@ describe('IndexedDbBookmarkRepository (CON-003, DAT-001..007, FR-STO-001..007, F
     expect(snap.bookmarks.map((b) => b.tweetId)).toEqual(['1002']);
   });
 
-  it('exports secret-free JSON and round-trips through Replace and Merge without touching other accounts', async () => {
+  it('exports secret-free JSON and round-trips user profiles, quoted tweets with media, and tags through Replace and Merge without touching other accounts', async () => {
     const { repo } = createTestRepo();
     await repo.commitCapturePage(
-      { accountId: '101', username: 'alice', displayName: 'Alice' },
-      [makeBookmark('101', '1001')],
+      {
+        accountId: '101',
+        username: 'alice',
+        displayName: 'Alice Dev',
+        avatarUrl: 'https://pbs.twimg.com/profile_images/101/alice_normal.jpg',
+      },
+      [
+        makeBookmark('101', '1001', {
+          authorAvatarUrl: 'https://pbs.twimg.com/profile_images/500/author_normal.jpg',
+          quotedTweet: {
+            tweetId: '8888',
+            authorDisplayName: 'Quoted Person',
+            authorUsername: 'quoted_user',
+            authorAvatarUrl: 'https://pbs.twimg.com/profile_images/888/quoted_normal.jpg',
+            text: 'Quoted insight with media',
+            tweetCreatedAt: '2026-05-15T10:00:00.000Z',
+            hasMedia: true,
+            media: [
+              {
+                type: 'image',
+                url: 'https://pbs.twimg.com/media/quoted_photo.jpg',
+                altText: 'Quoted chart',
+                width: 1200,
+                height: 675,
+              },
+            ],
+            availabilityStatus: 'Active',
+          },
+        }),
+      ],
       '2026-08-01T00:00:00.000Z',
     );
     await repo.commitCapturePage(
@@ -197,8 +225,8 @@ describe('IndexedDbBookmarkRepository (CON-003, DAT-001..007, FR-STO-001..007, F
         accountId: '101',
         tweetId: '1001',
         tagIds: [t.tagId],
-        stagedForRemoval: false,
-        stagedAt: null,
+        stagedForRemoval: true,
+        stagedAt: '2026-08-01T01:00:00.000Z',
         updatedAt: '2026-08-01T01:00:00.000Z',
       },
     ]);
@@ -212,11 +240,41 @@ describe('IndexedDbBookmarkRepository (CON-003, DAT-001..007, FR-STO-001..007, F
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
 
-    // Replace account 101 must leave account 202 untouched
+    // Import into a brand-new empty DB (simulating migration from 127.0.0.1:6101 to extension)
+    const { repo: freshRepo } = createTestRepo();
+    await freshRepo.importAccountBackup(parsed.envelope, 'merge', '101');
+    const freshSnap = await freshRepo.hydrateWorkspace('101');
+    expect(freshSnap.accounts[0]?.avatarUrl).toBe(
+      'https://pbs.twimg.com/profile_images/101/alice_normal.jpg',
+    );
+    expect(freshSnap.accounts[0]?.displayName).toBe('Alice Dev');
+    expect(freshSnap.accounts[0]?.username).toBe('alice');
+    expect(freshSnap.bookmarks[0]?.authorAvatarUrl).toBe(
+      'https://pbs.twimg.com/profile_images/500/author_normal.jpg',
+    );
+    expect(freshSnap.bookmarks[0]?.quotedTweet?.tweetId).toBe('8888');
+    expect(freshSnap.bookmarks[0]?.quotedTweet?.authorAvatarUrl).toBe(
+      'https://pbs.twimg.com/profile_images/888/quoted_normal.jpg',
+    );
+    expect(freshSnap.bookmarks[0]?.quotedTweet?.media?.[0]?.url).toBe(
+      'https://pbs.twimg.com/media/quoted_photo.jpg',
+    );
+    expect(freshSnap.tags).toHaveLength(1);
+    expect(freshSnap.tags[0]?.name).toBe('Research');
+    expect(freshSnap.annotations[0]?.tagIds).toEqual([t.tagId]);
+    expect(freshSnap.annotations[0]?.stagedForRemoval).toBe(true);
+
+    // Replace account 101 must leave account 202 untouched and preserve profile + quoted media
     await repo.importAccountBackup(parsed.envelope, 'replace', '101');
     const snapA = await repo.hydrateWorkspace('101');
     const snapB = await repo.hydrateWorkspace('202');
+    expect(snapA.accounts.find((a) => a.accountId === '101')?.avatarUrl).toBe(
+      'https://pbs.twimg.com/profile_images/101/alice_normal.jpg',
+    );
     expect(snapA.bookmarks.map((b) => b.tweetId)).toEqual(['1001']);
+    expect(snapA.bookmarks[0]?.quotedTweet?.media?.[0]?.url).toBe(
+      'https://pbs.twimg.com/media/quoted_photo.jpg',
+    );
     expect(snapA.tags).toHaveLength(1);
     expect(snapB.bookmarks.map((b) => b.tweetId)).toEqual(['2001']);
   });

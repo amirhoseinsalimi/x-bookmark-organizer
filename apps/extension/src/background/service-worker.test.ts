@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  EXTENSION_APP_PATH,
   EXTENSION_ID,
-  PROPOSAL_TTL_MS,
-  SPA_ORIGIN,
   type BookmarkRecord,
   type BridgeEvent,
+  type BridgeResponse,
 } from '@xbm/shared';
 import { X_BOOKMARKS_PAGE_REGEX } from './capture-controller.ts';
 import { createServiceWorkerRouter } from './service-worker.ts';
-import type { ExtensionSessionState, SessionStorageLike } from './session-store.ts';
+import type { SessionStorageLike } from './session-store.ts';
 
 function createMemorySessionStorage(): SessionStorageLike {
   const store: Record<string, unknown> = {};
@@ -46,98 +46,161 @@ function makeBookmark(id: string): BookmarkRecord {
   };
 }
 
+const APP_PREFIX = `chrome-extension://${EXTENSION_ID}/${EXTENSION_APP_PATH}`;
 const POPUP_PREFIX = `chrome-extension://${EXTENSION_ID}/popup/`;
+const APP_SENDER = { id: EXTENSION_ID, url: APP_PREFIX, frameId: 0, tab: { id: 42 } };
 const POPUP_SENDER = { id: EXTENSION_ID, url: `${POPUP_PREFIX}popup.html` };
-const VALID_EXT_SENDER = { origin: SPA_ORIGIN, frameId: 0 };
 
-describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State Machines', () => {
-  it('enforces exact origin, frameId===0, pairing token auth, and disconnects active ports on rotation (IF-002, SEC M-2)', async () => {
+describe('MV3 Service Worker Security, Auto-Open X Tabs & Capture/Removal State Machines', () => {
+  it('enforces internal extension sender boundaries (extensionId, app/popup URL prefix, frameId===0)', async () => {
     const storage = createMemorySessionStorage();
-    const disconnectSpy = vi.fn();
+    const openOrganizerSpy = vi.fn(async () => ({ tabId: 42, created: false }));
     const router = createServiceWorkerRouter({
       storage,
       extensionId: EXTENSION_ID,
-      extensionVersion: '1.0.0',
+      extensionVersion: '1.1.1',
+      appUrlPrefix: APP_PREFIX,
       popupUrlPrefix: POPUP_PREFIX,
-      disconnectAllPorts: disconnectSpy,
+      openOrFocusOrganizer: openOrganizerSpy,
       findXTab: async () => ({ tabId: 1, available: true, onBookmarksPage: true, account: null }),
       sendScrollStep: async () => true,
       getTabUrl: async () => 'https://x.com/i/bookmarks',
       executeItemUnbookmark: async () => ({ kind: 'Succeeded' }),
     });
 
-    const popupRes = (await router.handleInternalMessage(
-      { type: 'POPUP_GET_STATE' },
-      POPUP_SENDER,
-    )) as { ok: true; state: ExtensionSessionState };
-    const originalToken = popupRes.state.pairingToken;
-    expect(originalToken).toHaveLength(64);
-
-    // Valid PING_STATUS reports connected + extensionVersion
-    const validPing = await router.handleExternalMessage(
-      { type: 'PING_STATUS', pairingToken: originalToken },
-      VALID_EXT_SENDER,
-    );
+    // Trusted app page PING_STATUS succeeds without any pairing token
+    const validPing = (await router.handleInternalMessage(
+      { type: 'PING_STATUS' },
+      APP_SENDER,
+    )) as BridgeResponse;
     expect(validPing.ok).toBe(true);
     if (validPing.ok) {
-      expect(validPing.extensionVersion).toBe('1.0.0');
+      expect(validPing.connected).toBe(true);
+      expect(validPing.extensionVersion).toBe('1.1.1');
     }
 
-    // Reject wrong origin & iframe
+    // Reject wrong extension ID, wrong page URL, and non-zero frameId
     expect(
       (
-        await router.handleExternalMessage(
-          { type: 'PING_STATUS', pairingToken: originalToken },
-          { origin: 'https://evil.com', frameId: 0 },
-        )
+        (await router.handleInternalMessage(
+          { type: 'PING_STATUS' },
+          { id: 'other-extension-id', url: APP_PREFIX, frameId: 0 },
+        )) as { ok: boolean }
       ).ok,
     ).toBe(false);
     expect(
       (
-        await router.handleExternalMessage(
-          { type: 'PING_STATUS', pairingToken: originalToken },
-          { origin: SPA_ORIGIN, frameId: 2 },
-        )
+        (await router.handleInternalMessage(
+          { type: 'PING_STATUS' },
+          { id: EXTENSION_ID, url: 'https://evil.com/app.html', frameId: 0 },
+        )) as { ok: boolean }
+      ).ok,
+    ).toBe(false);
+    expect(
+      (
+        (await router.handleInternalMessage(
+          { type: 'PING_STATUS' },
+          { id: EXTENSION_ID, url: APP_PREFIX, frameId: 2 },
+        )) as { ok: boolean }
       ).ok,
     ).toBe(false);
 
-    // 5 consecutive bad token attempts force automatic rotation + port revocation
-    const wrongToken = '0'.repeat(64);
-    for (let i = 0; i < 4; i += 1) {
-      const bad = await router.handleExternalMessage(
-        { type: 'PING_STATUS', pairingToken: wrongToken },
-        VALID_EXT_SENDER,
-      );
-      expect(bad.ok).toBe(false);
-    }
-    const fifth = await router.handleExternalMessage(
-      { type: 'PING_STATUS', pairingToken: wrongToken },
-      VALID_EXT_SENDER,
-    );
-    expect(fifth.ok).toBe(false);
-    if (!fifth.ok) {
-      expect(fifth.message).toContain('reset');
-    }
-    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    // Trusted popup actions work cleanly
+    const popupState = (await router.handleInternalMessage(
+      { type: 'POPUP_GET_STATE' },
+      POPUP_SENDER,
+    )) as { ok: boolean; activeJob: string | null };
+    expect(popupState.ok).toBe(true);
+    expect(popupState.activeJob).toBeNull();
 
-    // Manual rotation in popup also revokes all active ports
-    await router.handleInternalMessage({ type: 'POPUP_ROTATE_TOKEN' }, POPUP_SENDER);
-    expect(disconnectSpy).toHaveBeenCalledTimes(2);
+    await router.handleInternalMessage({ type: 'POPUP_OPEN_ORGANIZER' }, POPUP_SENDER);
+    expect(openOrganizerSpy).toHaveBeenCalledTimes(1);
 
-    // Original token is now invalidated
-    const staleTry = await router.handleExternalMessage(
-      { type: 'PING_STATUS', pairingToken: originalToken },
-      VALID_EXT_SENDER,
+    // Port trust checks
+    expect(router.isTrustedPortSender(APP_SENDER)).toBe(true);
+    expect(router.isTrustedPortSender(POPUP_SENDER)).toBe(true);
+    expect(router.isTrustedPortSender({ id: EXTENSION_ID, url: 'https://x.com/i/bookmarks' })).toBe(
+      false,
     );
-    expect(staleTry.ok).toBe(false);
   });
 
-  it('pre-checks account match before consuming proposal, blocks replay, and executes partial failure waves cleanly (FR-REM-004..006, SEC M-3)', async () => {
-    const clock = 2_000_000;
-    let activeTabAccount = { accountId: '999', username: 'wrong_acc', displayName: 'Wrong' };
+  it('automatically opens X Bookmarks when none is open, captures, closes temporary tab, and restores organizer focus', async () => {
     const storage = createMemorySessionStorage();
     const events: BridgeEvent[] = [];
-    const proposalChangedSpy = vi.fn();
+    const openedUrls: string[] = [];
+    const closedTabs: number[] = [];
+    const activatedTabs: number[] = [];
+
+    const router = createServiceWorkerRouter({
+      storage,
+      extensionId: EXTENSION_ID,
+      extensionVersion: '1.1.1',
+      appUrlPrefix: APP_PREFIX,
+      popupUrlPrefix: POPUP_PREFIX,
+      findXTab: async () => ({
+        tabId: null,
+        available: false,
+        onBookmarksPage: false,
+        account: null,
+      }),
+      openXTab: async (url) => {
+        openedUrls.push(url);
+        return 77;
+      },
+      waitForXTabReady: async () => {},
+      closeTab: async (tabId) => {
+        closedTabs.push(tabId);
+      },
+      activateTab: async (tabId) => {
+        activatedTabs.push(tabId);
+      },
+      sendScrollStep: async () => true,
+      getTabUrl: async () => 'https://x.com/i/bookmarks',
+      executeItemUnbookmark: async () => ({ kind: 'Succeeded' }),
+    });
+    router.subscribeEvents((e) => events.push(e));
+
+    const startRes = (await router.handleInternalMessage(
+      { type: 'START_CAPTURE', mode: 'refetch_all', expectedAccountId: '101' },
+      APP_SENDER,
+    )) as BridgeResponse;
+    expect(startRes.ok).toBe(true);
+    expect(openedUrls).toEqual(['https://x.com/i/bookmarks']);
+
+    const relaySender = { id: EXTENSION_ID, tab: { id: 77, url: 'https://x.com/i/bookmarks' } };
+    await router.handleInternalMessage(
+      {
+        type: 'CONTENT_CAPTURED_PAGE',
+        account: { accountId: '101', username: 'alice', displayName: 'Alice' },
+        bookmarks: [makeBookmark('9001'), makeBookmark('9002')],
+        bottomCursor: null,
+        driftDiagnostics: [],
+        httpStatus: 200,
+      },
+      relaySender,
+    );
+
+    expect(
+      events.some(
+        (e) => e.type === 'CAPTURE_STATE' && e.status === 'completed' && e.capturedCount === 2,
+      ),
+    ).toBe(true);
+    expect(closedTabs).toEqual([77]);
+    expect(activatedTabs).toEqual([42]);
+  });
+
+  it('auto-opens a dedicated X tab for START_REMOVAL, handles partial failures & 0-retry halts, and keeps tab open on challenge', async () => {
+    const storage = createMemorySessionStorage();
+    const events: BridgeEvent[] = [];
+    const openedUrls: string[] = [];
+    const closedTabs: number[] = [];
+    const activatedTabs: number[] = [];
+    let currentXAccount: { accountId: string; username: string; displayName: string } | null = {
+      accountId: '999',
+      username: 'wrong_acc',
+      displayName: 'Wrong',
+    };
+
     const executeSpy = vi.fn(async (_tabId: number, tweetId: string) => {
       if (tweetId === '19004') return { kind: 'Failed' as const, reason: 'No state transition' };
       if (tweetId === '19005') {
@@ -149,34 +212,52 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
     const router = createServiceWorkerRouter({
       storage,
       extensionId: EXTENSION_ID,
-      extensionVersion: '1.0.0',
+      extensionVersion: '1.1.1',
+      appUrlPrefix: APP_PREFIX,
       popupUrlPrefix: POPUP_PREFIX,
-      onPendingProposalChanged: proposalChangedSpy,
-      now: () => clock,
       delay: async () => {},
       findXTab: async () => ({
         tabId: 10,
-        available: true,
-        onBookmarksPage: true,
-        account: activeTabAccount,
+        available: Boolean(currentXAccount),
+        onBookmarksPage: Boolean(currentXAccount),
+        account: currentXAccount,
       }),
+      openXTab: async (url) => {
+        openedUrls.push(url);
+        return 88;
+      },
+      closeTab: async (tabId) => {
+        closedTabs.push(tabId);
+      },
+      activateTab: async (tabId) => {
+        activatedTabs.push(tabId);
+      },
       sendScrollStep: async () => true,
       getTabUrl: async () => 'https://x.com/i/bookmarks',
       executeItemUnbookmark: executeSpy,
     });
     router.subscribeEvents((e) => events.push(e));
 
-    const { state } = (await router.handleInternalMessage(
-      { type: 'POPUP_GET_STATE' },
-      POPUP_SENDER,
-    )) as { ok: true; state: ExtensionSessionState };
-    const token = state.pairingToken;
-
-    // Propose 6 items
-    const prop = await router.handleExternalMessage(
+    // Upfront mismatch check rejects cleanly before opening any tab
+    const wrongAcc = (await router.handleInternalMessage(
       {
-        type: 'PROPOSE_REMOVAL',
-        pairingToken: token,
+        type: 'START_REMOVAL',
+        accountId: '101',
+        items: [{ tweetId: '19001', username: 'alice', previewText: 'One' }],
+      },
+      APP_SENDER,
+    )) as BridgeResponse;
+    expect(wrongAcc.ok).toBe(false);
+    if (!wrongAcc.ok) {
+      expect(wrongAcc.code).toBe('ACCOUNT_MISMATCH');
+    }
+    expect(openedUrls).toEqual([]);
+
+    // No X tab open at all -> auto-opens dedicated tab and executes wave
+    currentXAccount = null;
+    const started = (await router.handleInternalMessage(
+      {
+        type: 'START_REMOVAL',
         accountId: '101',
         items: [
           { tweetId: '19001', username: 'alice', previewText: 'One' },
@@ -187,38 +268,12 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
           { tweetId: '19006', username: 'alice', previewText: 'Six' },
         ],
       },
-      VALID_EXT_SENDER,
-    );
-    expect(prop.ok).toBe(true);
-    if (!prop.ok || !prop.requestId) return;
-    expect(proposalChangedSpy).toHaveBeenCalledWith(6, prop.requestId);
+      APP_SENDER,
+    )) as BridgeResponse;
+    expect(started.ok).toBe(true);
+    expect(openedUrls).toEqual(['about:blank']);
 
-    // Wrong X account tab -> rejects ACCOUNT_MISMATCH WITHOUT burning the proposal (SEC M-3)
-    const wrongAccConfirm = (await router.handleInternalMessage(
-      { type: 'POPUP_CONFIRM_PROPOSAL', requestId: prop.requestId },
-      POPUP_SENDER,
-    )) as { ok: boolean; code?: string };
-    expect(wrongAccConfirm.ok).toBe(false);
-    expect(wrongAccConfirm.code).toBe('ACCOUNT_MISMATCH');
-
-    // Switch X tab to matching account 101 -> proposal succeeds and executes
-    activeTabAccount = { accountId: '101', username: 'alice', displayName: 'Alice' };
-    const confirmed = (await router.handleInternalMessage(
-      { type: 'POPUP_CONFIRM_PROPOSAL', requestId: prop.requestId },
-      POPUP_SENDER,
-    )) as { ok: boolean };
-    expect(confirmed.ok).toBe(true);
-    expect(proposalChangedSpy).toHaveBeenLastCalledWith(0, null);
-
-    // Replay of same requestId is rejected (TM-04)
-    const replay = (await router.handleInternalMessage(
-      { type: 'POPUP_CONFIRM_PROPOSAL', requestId: prop.requestId },
-      POPUP_SENDER,
-    )) as { ok: boolean; code?: string };
-    expect(replay.ok).toBe(false);
-    expect(replay.code).toBe('PROPOSAL_NOT_FOUND');
-
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 25));
     const completeEvt = events.find((e) => e.type === 'REMOVAL_COMPLETE');
     expect(completeEvt).toBeDefined();
     if (completeEvt?.type === 'REMOVAL_COMPLETE') {
@@ -228,57 +283,59 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
       expect(completeEvt.outcomes.filter((o) => o.status === 'Failed')).toHaveLength(2);
       expect(completeEvt.outcomes.filter((o) => o.status === 'Skipped')).toHaveLength(1);
     }
+    // Tab stays open on CHALLENGE_DETECTED so user can see X's verification prompt
+    expect(closedTabs).toEqual([]);
+    expect(activatedTabs).toEqual([]);
   });
 
-  it('rejects expired 5-minute removal proposals (FR-REM-004)', async () => {
-    let clock = 5_000_000;
+  it('closes the auto-opened removal tab and restores organizer focus on normal completion', async () => {
     const storage = createMemorySessionStorage();
+    const closedTabs: number[] = [];
+    const activatedTabs: number[] = [];
     const router = createServiceWorkerRouter({
       storage,
       extensionId: EXTENSION_ID,
-      extensionVersion: '1.0.0',
+      extensionVersion: '1.1.1',
+      appUrlPrefix: APP_PREFIX,
       popupUrlPrefix: POPUP_PREFIX,
-      now: () => clock,
-      findXTab: async () => ({ tabId: 1, available: true, onBookmarksPage: true, account: null }),
+      delay: async () => {},
+      findXTab: async () => ({ tabId: null, available: false, onBookmarksPage: false, account: null }),
+      openXTab: async () => 91,
+      closeTab: async (tabId) => {
+        closedTabs.push(tabId);
+      },
+      activateTab: async (tabId) => {
+        activatedTabs.push(tabId);
+      },
       sendScrollStep: async () => true,
       getTabUrl: async () => 'https://x.com/i/bookmarks',
       executeItemUnbookmark: async () => ({ kind: 'Succeeded' }),
     });
 
-    const { state } = (await router.handleInternalMessage(
-      { type: 'POPUP_GET_STATE' },
-      POPUP_SENDER,
-    )) as { ok: true; state: ExtensionSessionState };
-
-    const prop = await router.handleExternalMessage(
+    const res = (await router.handleInternalMessage(
       {
-        type: 'PROPOSE_REMOVAL',
-        pairingToken: state.pairingToken,
+        type: 'START_REMOVAL',
         accountId: '101',
-        items: [{ tweetId: '19001', username: 'alice', previewText: 'Hello' }],
+        items: [{ tweetId: '19001', username: 'alice', previewText: 'One' }],
       },
-      VALID_EXT_SENDER,
-    );
-    expect(prop.ok).toBe(true);
-    if (!prop.ok || !prop.requestId) return;
+      APP_SENDER,
+    )) as BridgeResponse;
+    expect(res.ok).toBe(true);
 
-    clock += PROPOSAL_TTL_MS + 1;
-    const confirmExpired = (await router.handleInternalMessage(
-      { type: 'POPUP_CONFIRM_PROPOSAL', requestId: prop.requestId },
-      POPUP_SENDER,
-    )) as { ok: boolean; code?: string };
-    expect(confirmExpired.ok).toBe(false);
-    expect(['PROPOSAL_EXPIRED', 'PROPOSAL_NOT_FOUND']).toContain(confirmExpired.code);
+    await new Promise((r) => setTimeout(r, 25));
+    expect(closedTabs).toEqual([91]);
+    expect(activatedTabs).toEqual([42]);
   });
 
-  it('halts capture with 0 retries on 429, 401/403, account mismatch; handles Quick Sync 20-overlap cutoff, Stop/Cancel, and looping cursor ceiling (FR-CAP-002..009)', async () => {
+  it('halts capture with 0 retries on 429, 401/403, account mismatch; handles Quick Sync 20-overlap cutoff, Stop/Cancel, and looping cursor ceiling', async () => {
     const storage = createMemorySessionStorage();
     const events: BridgeEvent[] = [];
     const reloadSpy = vi.fn(async () => {});
     const router = createServiceWorkerRouter({
       storage,
       extensionId: EXTENSION_ID,
-      extensionVersion: '1.0.0',
+      extensionVersion: '1.1.1',
+      appUrlPrefix: APP_PREFIX,
       popupUrlPrefix: POPUP_PREFIX,
       reloadTab: reloadSpy,
       findXTab: async () => ({
@@ -293,17 +350,12 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
     });
     router.subscribeEvents((e) => events.push(e));
 
-    const { state } = (await router.handleInternalMessage(
-      { type: 'POPUP_GET_STATE' },
-      POPUP_SENDER,
-    )) as { ok: true; state: ExtensionSessionState };
-
     const relaySender = { id: EXTENSION_ID, tab: { id: 10, url: 'https://x.com/i/bookmarks' } };
 
     // 1. HTTP 429 -> immediate RATE_LIMIT_429 halt
-    await router.handleExternalMessage(
-      { type: 'START_CAPTURE', pairingToken: state.pairingToken, mode: 'refetch_all', expectedAccountId: '101' },
-      VALID_EXT_SENDER,
+    await router.handleInternalMessage(
+      { type: 'START_CAPTURE', mode: 'refetch_all', expectedAccountId: '101' },
+      APP_SENDER,
     );
     expect(reloadSpy).toHaveBeenCalledWith(10);
     await router.handleInternalMessage(
@@ -321,11 +373,11 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
       events.some((e) => e.type === 'CAPTURE_STATE' && e.status === 'halted' && e.reason === 'RATE_LIMIT_429'),
     ).toBe(true);
 
-    // 2. HTTP 401 -> immediate AUTH_EXPIRED halt (even with account: null fail-closed relay)
+    // 2. HTTP 401 -> immediate AUTH_EXPIRED halt
     events.length = 0;
-    await router.handleExternalMessage(
-      { type: 'START_CAPTURE', pairingToken: state.pairingToken, mode: 'refetch_all', expectedAccountId: '101' },
-      VALID_EXT_SENDER,
+    await router.handleInternalMessage(
+      { type: 'START_CAPTURE', mode: 'refetch_all', expectedAccountId: '101' },
+      APP_SENDER,
     );
     await router.handleInternalMessage(
       {
@@ -343,18 +395,17 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
       events.some((e) => e.type === 'CAPTURE_STATE' && e.status === 'halted' && e.reason === 'AUTH_EXPIRED'),
     ).toBe(true);
 
-    // 3. Quick Sync stops cleanly once 20 consecutive known IDs overlap (FR-CAP-003)
+    // 3. Quick Sync stops cleanly once 20 consecutive known IDs overlap
     events.length = 0;
     const known20 = Array.from({ length: 20 }, (_, i) => String(5000 + i));
-    await router.handleExternalMessage(
+    await router.handleInternalMessage(
       {
         type: 'START_CAPTURE',
-        pairingToken: state.pairingToken,
         mode: 'quick_sync',
         expectedAccountId: '101',
         knownTweetIds: known20,
       },
-      VALID_EXT_SENDER,
+      APP_SENDER,
     );
     await router.handleInternalMessage(
       {
@@ -371,30 +422,27 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
       events.some((e) => e.type === 'CAPTURE_STATE' && e.status === 'completed' && e.capturedCount === 21),
     ).toBe(true);
 
-    // 4. Stop/Cancel interrupts active capture immediately (FR-CAP-004)
+    // 4. Stop/Cancel interrupts active capture immediately
     events.length = 0;
-    const stopStart = await router.handleExternalMessage(
-      { type: 'START_CAPTURE', pairingToken: state.pairingToken, mode: 'refetch_all', expectedAccountId: '101' },
-      VALID_EXT_SENDER,
-    );
+    const stopStart = (await router.handleInternalMessage(
+      { type: 'START_CAPTURE', mode: 'refetch_all', expectedAccountId: '101' },
+      APP_SENDER,
+    )) as BridgeResponse;
     expect(stopStart.ok).toBe(true);
     if (stopStart.ok && stopStart.jobId) {
-      await router.handleExternalMessage(
-        { type: 'STOP_JOB', pairingToken: state.pairingToken, jobId: stopStart.jobId },
-        VALID_EXT_SENDER,
-      );
+      await router.handleInternalMessage({ type: 'STOP_JOB', jobId: stopStart.jobId }, APP_SENDER);
     }
     expect(
       events.some((e) => e.type === 'CAPTURE_STATE' && e.status === 'interrupted' && e.reason === 'USER_STOPPED'),
     ).toBe(true);
 
-    // 5. Looping cursor -> completed with suspectedCeiling=true (FR-CAP-008) — also verified from /i/history route (DEC-031)
+    // 5. Looping cursor -> completed with suspectedCeiling=true (also verified from /i/history)
     events.length = 0;
     const historySender = { id: EXTENSION_ID, tab: { id: 10, url: 'https://x.com/i/history' } };
     const messagesSender = { id: EXTENSION_ID, tab: { id: 10, url: 'https://x.com/messages' } };
-    await router.handleExternalMessage(
-      { type: 'START_CAPTURE', pairingToken: state.pairingToken, mode: 'refetch_all', expectedAccountId: '101' },
-      VALID_EXT_SENDER,
+    await router.handleInternalMessage(
+      { type: 'START_CAPTURE', mode: 'refetch_all', expectedAccountId: '101' },
+      APP_SENDER,
     );
     const rejectedMessages = (await router.handleInternalMessage(
       {
@@ -451,5 +499,88 @@ describe('MV3 Service Worker Security, Frozen Proposals & Capture/Removal State 
     expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history/videos')).toBe(false);
     expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/i/history/articles')).toBe(false);
     expect(X_BOOKMARKS_PAGE_REGEX.test('https://x.com/messages')).toBe(false);
+  });
+
+  it('ignores an exact duplicate Page 1 delivery, continues to Page 2, and activates/restores tabs around capture', async () => {
+    const storage = createMemorySessionStorage();
+    const events: BridgeEvent[] = [];
+    const activatedTabs: number[] = [];
+    const router = createServiceWorkerRouter({
+      storage,
+      extensionId: EXTENSION_ID,
+      extensionVersion: '1.1.1',
+      appUrlPrefix: APP_PREFIX,
+      popupUrlPrefix: POPUP_PREFIX,
+      activateTab: async (tabId) => {
+        activatedTabs.push(tabId);
+      },
+      reloadTab: async () => {},
+      findXTab: async () => ({
+        tabId: 10,
+        available: true,
+        onBookmarksPage: true,
+        account: { accountId: '101', username: 'alice', displayName: 'Alice' },
+      }),
+      sendScrollStep: async () => true,
+      getTabUrl: async () => 'https://x.com/i/bookmarks',
+      executeItemUnbookmark: async () => ({ kind: 'Succeeded' }),
+    });
+    router.subscribeEvents((e) => events.push(e));
+
+    const relaySender = { id: EXTENSION_ID, tab: { id: 10, url: 'https://x.com/i/bookmarks' } };
+
+    await router.handleInternalMessage(
+      { type: 'START_CAPTURE', mode: 'refetch_all', expectedAccountId: '101' },
+      APP_SENDER,
+    );
+    expect(activatedTabs).toEqual([10]);
+
+    const page1 = Array.from({ length: 20 }, (_, i) => makeBookmark(String(1000 + i)));
+    const page2 = Array.from({ length: 20 }, (_, i) => makeBookmark(String(2000 + i)));
+
+    // Page 1 arrives (20 bookmarks)
+    await router.handleInternalMessage(
+      {
+        type: 'CONTENT_CAPTURED_PAGE',
+        account: { accountId: '101', username: 'alice', displayName: 'Alice' },
+        bookmarks: page1,
+        bottomCursor: 'CURSOR_PAGE_2',
+        driftDiagnostics: [],
+        httpStatus: 200,
+      },
+      relaySender,
+    );
+    // Exact duplicate of Page 1 arrives (e.g. SSR + network revalidation) — must NOT stop at 20!
+    await router.handleInternalMessage(
+      {
+        type: 'CONTENT_CAPTURED_PAGE',
+        account: { accountId: '101', username: 'alice', displayName: 'Alice' },
+        bookmarks: page1,
+        bottomCursor: 'CURSOR_PAGE_2',
+        driftDiagnostics: [],
+        httpStatus: 200,
+      },
+      relaySender,
+    );
+    expect(router.captureController.isRunning()).toBe(true);
+
+    // Page 2 arrives with next 20 bookmarks and null bottomCursor -> completes at 40 bookmarks and restores app tab 42
+    await router.handleInternalMessage(
+      {
+        type: 'CONTENT_CAPTURED_PAGE',
+        account: { accountId: '101', username: 'alice', displayName: 'Alice' },
+        bookmarks: page2,
+        bottomCursor: null,
+        driftDiagnostics: [],
+        httpStatus: 200,
+      },
+      relaySender,
+    );
+    expect(
+      events.some(
+        (e) => e.type === 'CAPTURE_STATE' && e.status === 'completed' && e.capturedCount === 40,
+      ),
+    ).toBe(true);
+    expect(activatedTabs).toEqual([10, 42]);
   });
 });

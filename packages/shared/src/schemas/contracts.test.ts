@@ -145,6 +145,20 @@ describe('X GraphQL Golden Fixture & Drift Contract Tests (NFR-REL-001, DAT-002)
                                   full_text: 'Quoted x-web post',
                                   created_at_ms: 1765104000000,
                                 },
+                                media_entities2: [
+                                  {
+                                    __typename: 'ApiMediaEntity',
+                                    type: 'photo',
+                                    media_url_https: 'https://pbs.twimg.com/media/quoted_img.jpg',
+                                    ext_alt_text: 'Quoted diagram',
+                                    original_info: { width: 1200, height: 675 },
+                                  },
+                                  {
+                                    __typename: 'ApiMediaEntity',
+                                    type: 'photo',
+                                    media_url_https: 'https://evil.example.com/blocked.jpg',
+                                  },
+                                ],
                               },
                             },
                           },
@@ -191,6 +205,10 @@ describe('X GraphQL Golden Fixture & Drift Contract Tests (NFR-REL-001, DAT-002)
     expect(bm.quotedTweet?.authorUsername).toBe('quoted_dev');
     expect(bm.quotedTweet?.authorAvatarUrl).toBeUndefined();
     expect(bm.quotedTweet?.text).toBe('Quoted x-web post');
+    expect(bm.quotedTweet?.hasMedia).toBe(true);
+    expect(bm.quotedTweet?.media).toHaveLength(1);
+    expect(bm.quotedTweet?.media?.[0]?.url).toBe('https://pbs.twimg.com/media/quoted_img.jpg');
+    expect(bm.quotedTweet?.media?.[0]?.altText).toBe('Quoted diagram');
   });
 
   it('flattens TimelineTimelineModule content.items entries inside instructions.entries', () => {
@@ -255,17 +273,11 @@ describe('X GraphQL Golden Fixture & Drift Contract Tests (NFR-REL-001, DAT-002)
   });
 });
 
-describe('Bridge Contract & Removal Wave Invariants (IF-002, FR-REM-005)', () => {
-  const validToken = 'a'.repeat(64);
+describe('Bridge Contract & Removal Wave Invariants (FR-REM-005)', () => {
+  it('rejects unknown bridge message types and caps START_REMOVAL at <=25 items', () => {
+    expect(BridgeRequestSchema.safeParse({ type: 'UNKNOWN_OP' }).success).toBe(false);
 
-  it('rejects unknown bridge message types and caps PROPOSE_REMOVAL at <=25 items', () => {
-    expect(
-      BridgeRequestSchema.safeParse({ type: 'UNKNOWN_OP', pairingToken: validToken }).success,
-    ).toBe(false);
-
-    expect(
-      BridgeRequestSchema.safeParse({ type: 'PING_STATUS', pairingToken: validToken }).success,
-    ).toBe(true);
+    expect(BridgeRequestSchema.safeParse({ type: 'PING_STATUS' }).success).toBe(true);
 
     const tooMany = Array.from({ length: 26 }, (_, idx) => ({
       tweetId: String(1000 + idx),
@@ -274,8 +286,7 @@ describe('Bridge Contract & Removal Wave Invariants (IF-002, FR-REM-005)', () =>
     }));
     expect(
       BridgeRequestSchema.safeParse({
-        type: 'PROPOSE_REMOVAL',
-        pairingToken: validToken,
+        type: 'START_REMOVAL',
         accountId: '999',
         items: tooMany,
       }).success,

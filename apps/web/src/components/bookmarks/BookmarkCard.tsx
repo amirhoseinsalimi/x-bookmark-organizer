@@ -77,6 +77,17 @@ export function BookmarkCard({
   const quotedProfileUrl = bookmark.quotedTweet
     ? buildCanonicalProfileUrl(bookmark.quotedTweet.authorUsername)
     : null;
+  const quotedCanonicalUrl = bookmark.quotedTweet
+    ? buildCanonicalTweetUrl(bookmark.quotedTweet.tweetId, bookmark.quotedTweet.authorUsername)
+    : null;
+  const quotedSafeHandle =
+    bookmark.quotedTweet && isValidXUsername(bookmark.quotedTweet.authorUsername)
+      ? `@${bookmark.quotedTweet.authorUsername}`
+      : 'unknown author';
+  const quotedSafeIdentity = bookmark.quotedTweet
+    ? `${quotedSafeHandle} (${bookmark.quotedTweet.tweetId})`
+    : '';
+  const quotedMedia = bookmark.quotedTweet?.media ?? [];
   const assignedTagIds = annotation?.tagIds ?? [];
   const isStaged = Boolean(annotation?.stagedForRemoval);
   const showMedia = !privacyMode || mediaLoadedOverride;
@@ -84,7 +95,7 @@ export function BookmarkCard({
   const secondaryDateIso = bookmark.bookmarkedAt ?? bookmark.firstCapturedAt;
   const secondaryDateLabel = bookmark.bookmarkedAt
     ? `Bookmarked ${formatShortDate(bookmark.bookmarkedAt)}`
-    : `Captured ${formatShortDate(bookmark.firstCapturedAt)}`;
+    : `Synced ${formatShortDate(bookmark.firstCapturedAt)}`;
 
   const safeLinks = bookmark.links
     .map((link) => {
@@ -100,7 +111,7 @@ export function BookmarkCard({
       data-selected={selected ? 'true' : undefined}
       data-keyboard-focused={keyboardFocused ? 'true' : undefined}
       className={cn(
-        'group border-b border-[var(--x-border)] bg-[var(--x-bg)] px-4 py-3 text-[var(--x-text)] transition-colors duration-150 break-words hover:bg-[var(--x-feed-hover)]',
+        'group border-b border-[var(--x-border)] bg-[var(--x-bg)] px-3 py-3 text-[var(--x-text)] transition-colors duration-150 break-words hover:bg-[var(--x-feed-hover)] sm:px-4',
         selected &&
           'bg-[color-mix(in_srgb,var(--x-accent)_10%,var(--x-bg))] shadow-[inset_3px_0_0_var(--x-accent)]',
         keyboardFocused &&
@@ -118,7 +129,7 @@ export function BookmarkCard({
         </div>
       )}
 
-      <div className="grid grid-cols-[40px_minmax(0,1fr)] items-start gap-x-3">
+      <div className="grid grid-cols-[36px_minmax(0,1fr)] items-start gap-x-2.5 sm:grid-cols-[40px_minmax(0,1fr)] sm:gap-x-3">
         {/* Left column: X profile picture (respecting Privacy Mode & no-referrer) with monogram fallback */}
         <UserAvatar
           avatarUrl={bookmark.authorAvatarUrl}
@@ -238,74 +249,120 @@ export function BookmarkCard({
             )
           )}
 
-          {/* Nested quoted tweet in X-style 16px rounded bordered card (FR-DSP-003) */}
+          {/* Nested quoted tweet in X-style 16px rounded bordered card with inline quoted media (FR-DSP-003) */}
           {bookmark.quotedTweet && (
-            <div className="mt-1 flex flex-col gap-1.5 rounded-2xl border border-[var(--x-border-strong)] bg-[var(--x-bg)] p-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <UserAvatar
-                  avatarUrl={bookmark.quotedTweet.authorAvatarUrl}
-                  displayName={bookmark.quotedTweet.authorDisplayName}
-                  username={bookmark.quotedTweet.authorUsername}
-                  privacyMode={privacyMode}
-                  size="sm"
-                />
-                {bookmark.quotedTweet.availabilityStatus === 'TweetUnavailable' ? (
-                  <span className="text-xs text-[var(--x-muted)]">Unavailable quoted post</span>
-                ) : (
-                  <>
-                    <strong dir="auto" className="xbm-bidi text-sm font-bold text-[var(--x-text)]">
+            <div className="mt-1 overflow-hidden rounded-2xl border border-[var(--x-border-strong)] bg-[var(--x-bg)]">
+              <div className="flex flex-col gap-1.5 p-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <UserAvatar
+                    avatarUrl={bookmark.quotedTweet.authorAvatarUrl}
+                    displayName={bookmark.quotedTweet.authorDisplayName}
+                    username={bookmark.quotedTweet.authorUsername}
+                    privacyMode={privacyMode}
+                    size="sm"
+                  />
+                  {bookmark.quotedTweet.availabilityStatus === 'TweetUnavailable' ? (
+                    <span className="text-xs text-[var(--x-muted)]">Unavailable quoted post</span>
+                  ) : (
+                    <>
+                      <strong dir="auto" className="xbm-bidi text-sm font-bold text-[var(--x-text)]">
+                        {quotedProfileUrl ? (
+                          <a
+                            href={quotedProfileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-inherit no-underline hover:underline"
+                          >
+                            {bookmark.quotedTweet.authorDisplayName ||
+                              `@${bookmark.quotedTweet.authorUsername}`}
+                          </a>
+                        ) : (
+                          bookmark.quotedTweet.authorDisplayName ||
+                          `@${bookmark.quotedTweet.authorUsername}`
+                        )}
+                      </strong>
                       {quotedProfileUrl ? (
                         <a
                           href={quotedProfileUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-inherit no-underline hover:underline"
+                          dir="ltr"
+                          aria-label={`Open @${bookmark.quotedTweet.authorUsername} profile on X`}
+                          className="text-xs text-[var(--x-muted)] no-underline transition-colors hover:text-[var(--x-accent-text)] hover:underline"
                         >
-                          {bookmark.quotedTweet.authorDisplayName ||
-                            `@${bookmark.quotedTweet.authorUsername}`}
+                          @{bookmark.quotedTweet.authorUsername}
                         </a>
                       ) : (
-                        bookmark.quotedTweet.authorDisplayName ||
-                        `@${bookmark.quotedTweet.authorUsername}`
+                        <span className="text-xs text-[var(--x-muted)]" dir="ltr">
+                          @{bookmark.quotedTweet.authorUsername}
+                        </span>
                       )}
-                    </strong>
-                    {quotedProfileUrl ? (
-                      <a
-                        href={quotedProfileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        dir="ltr"
-                        aria-label={`Open @${bookmark.quotedTweet.authorUsername} profile on X`}
-                        className="text-xs text-[var(--x-muted)] no-underline transition-colors hover:text-[var(--x-accent-text)] hover:underline"
-                      >
-                        @{bookmark.quotedTweet.authorUsername}
-                      </a>
-                    ) : (
-                      <span className="text-xs text-[var(--x-muted)]" dir="ltr">
-                        @{bookmark.quotedTweet.authorUsername}
-                      </span>
-                    )}
-                    {bookmark.quotedTweet.tweetCreatedAt && (
-                      <>
-                        <span className="text-xs text-[var(--x-muted)]" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="text-xs text-[var(--x-muted)]">
-                          {formatShortDate(bookmark.quotedTweet.tweetCreatedAt)}
-                        </span>
-                      </>
-                    )}
-                  </>
-                )}
+                      {bookmark.quotedTweet.tweetCreatedAt && (
+                        <>
+                          <span className="text-xs text-[var(--x-muted)]" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-xs text-[var(--x-muted)]">
+                            {formatShortDate(bookmark.quotedTweet.tweetCreatedAt)}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+                <CollapsibleTweetText
+                  text={bookmark.quotedTweet.text}
+                  paragraphClassName="xbm-bidi m-0 w-full whitespace-pre-wrap text-sm leading-relaxed text-[var(--x-text)] [overflow-wrap:anywhere]"
+                  toggleContextLabel={`quoted post in bookmark by ${safeIdentity}`}
+                  maxChars={240}
+                  maxLines={5}
+                  {...(onHashtagClick ? { onHashtagClick } : {})}
+                />
               </div>
-              <CollapsibleTweetText
-                text={bookmark.quotedTweet.text}
-                paragraphClassName="xbm-bidi m-0 w-full whitespace-pre-wrap text-sm leading-relaxed text-[var(--x-text)] [overflow-wrap:anywhere]"
-                toggleContextLabel={`quoted post in bookmark by ${safeIdentity}`}
-                maxChars={240}
-                maxLines={5}
-                {...(onHashtagClick ? { onHashtagClick } : {})}
-              />
+
+              {quotedMedia.length > 0 ? (
+                !showMedia ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--x-border)] bg-[var(--x-surface)] px-3 py-2">
+                    <span className="text-xs text-[var(--x-muted)]">
+                      Quoted media hidden by Privacy Mode ({quotedMedia.length}{' '}
+                      {quotedMedia.length === 1 ? 'item' : 'items'})
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      aria-label={`Load quoted media for bookmark by ${safeIdentity}`}
+                      onClick={() => setMediaLoadedOverride(true)}
+                    >
+                      Load media
+                    </Button>
+                  </div>
+                ) : (
+                  <MediaGallerySlider
+                    tweetId={`${bookmark.tweetId}-qt-${bookmark.quotedTweet.tweetId}`}
+                    media={quotedMedia}
+                    safeHandle={quotedSafeHandle}
+                    safeIdentity={quotedSafeIdentity}
+                    canonicalUrl={quotedCanonicalUrl}
+                    embedded
+                    expandTriggerTweetId={bookmark.media.length === 0 ? bookmark.tweetId : undefined}
+                    contextLabel={`quoted post by ${quotedSafeIdentity}`}
+                  />
+                )
+              ) : bookmark.quotedTweet.hasMedia ? (
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--x-border)] bg-[var(--x-surface)] px-3 py-1.5 text-xs text-[var(--x-muted)]">
+                  <span>Quoted post includes media — run Refetch All to preview inline</span>
+                  {quotedCanonicalUrl && (
+                    <a
+                      href={quotedCanonicalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 font-semibold text-[var(--x-accent-text)] no-underline hover:underline"
+                    >
+                      View on X
+                    </a>
+                  )}
+                </div>
+              ) : null}
             </div>
           )}
 

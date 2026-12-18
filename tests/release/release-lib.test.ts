@@ -75,11 +75,10 @@ describe('release-lib SemVer & changelog helpers', () => {
     expect(forced).toContain('Maintenance release.');
   });
 
-  it('parses CLI arguments and rejects invalid targets or unknown flags', () => {
-    expect(parseReleaseArgs(['web', 'patch', '--dry-run', '--no-verify'])).toEqual({
+  it('parses unified CLI arguments and rejects invalid positional counts or unknown flags', () => {
+    expect(parseReleaseArgs(['minor', '--dry-run', '--no-verify'])).toEqual({
       help: false,
-      target: 'web',
-      bump: 'patch',
+      bump: 'minor',
       flags: {
         dryRun: true,
         noVerify: true,
@@ -90,7 +89,7 @@ describe('release-lib SemVer & changelog helpers', () => {
       },
     });
     expect(parseReleaseArgs(['--help']).help).toBe(true);
-    expect(() => parseReleaseArgs(['server', 'patch'])).toThrow(/Invalid target/);
-    expect(() => parseReleaseArgs(['web', 'patch', '--bogus'])).toThrow(/Unknown flag/);
+    expect(() => parseReleaseArgs(['web', 'patch'])).toThrow(/Expected <bump>/);
+    expect(() => parseReleaseArgs(['patch', '--bogus'])).toThrow(/Unknown flag/);
   });
 });

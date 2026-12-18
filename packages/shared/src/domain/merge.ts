@@ -21,9 +21,27 @@ export function mergeCapturedBookmark(
   }
 
   const mergedAvatar = incoming.authorAvatarUrl ?? existing.authorAvatarUrl;
+  let mergedQuotedTweet = incoming.quotedTweet;
+  if (
+    incoming.quotedTweet &&
+    existing.quotedTweet &&
+    incoming.quotedTweet.tweetId === existing.quotedTweet.tweetId
+  ) {
+    const qtAvatar = incoming.quotedTweet.authorAvatarUrl ?? existing.quotedTweet.authorAvatarUrl;
+    const qtMedia =
+      incoming.quotedTweet.media && incoming.quotedTweet.media.length > 0
+        ? incoming.quotedTweet.media
+        : existing.quotedTweet.media;
+    mergedQuotedTweet = {
+      ...incoming.quotedTweet,
+      ...(qtAvatar ? { authorAvatarUrl: qtAvatar } : {}),
+      ...(qtMedia && qtMedia.length > 0 ? { media: qtMedia, hasMedia: true } : {}),
+    };
+  }
   return {
     ...incoming,
     ...(mergedAvatar ? { authorAvatarUrl: mergedAvatar } : {}),
+    ...(mergedQuotedTweet ? { quotedTweet: mergedQuotedTweet } : {}),
     firstCapturedAt: existing.firstCapturedAt,
     bookmarkedAt: incoming.bookmarkedAt ?? existing.bookmarkedAt,
     availabilityStatus:
@@ -115,16 +133,37 @@ export function planJsonMergeImport(
     } else {
       const existingSeen = Date.parse(existing.lastSeenOnXAt);
       const importedSeen = Date.parse(normalizedBm.lastSeenOnXAt);
-      const fresher =
-        !Number.isNaN(importedSeen) && (Number.isNaN(existingSeen) || importedSeen > existingSeen)
-          ? normalizedBm
-          : existing;
+      const importedIsFresher =
+        !Number.isNaN(importedSeen) && (Number.isNaN(existingSeen) || importedSeen > existingSeen);
+      const fresher = importedIsFresher ? normalizedBm : existing;
+      const fallback = importedIsFresher ? existing : normalizedBm;
       const earliestFirstCaptured =
         Date.parse(normalizedBm.firstCapturedAt) < Date.parse(existing.firstCapturedAt)
           ? normalizedBm.firstCapturedAt
           : existing.firstCapturedAt;
+      const mergedAvatar = fresher.authorAvatarUrl ?? fallback.authorAvatarUrl;
+      let mergedQuotedTweet = fresher.quotedTweet ?? fallback.quotedTweet;
+      if (
+        fresher.quotedTweet &&
+        fallback.quotedTweet &&
+        fresher.quotedTweet.tweetId === fallback.quotedTweet.tweetId
+      ) {
+        const qtAvatar =
+          fresher.quotedTweet.authorAvatarUrl ?? fallback.quotedTweet.authorAvatarUrl;
+        const qtMedia =
+          fresher.quotedTweet.media && fresher.quotedTweet.media.length > 0
+            ? fresher.quotedTweet.media
+            : fallback.quotedTweet.media;
+        mergedQuotedTweet = {
+          ...fresher.quotedTweet,
+          ...(qtAvatar ? { authorAvatarUrl: qtAvatar } : {}),
+          ...(qtMedia && qtMedia.length > 0 ? { media: qtMedia, hasMedia: true } : {}),
+        };
+      }
       bookmarkByTweetId.set(normalizedBm.tweetId, {
         ...fresher,
+        ...(mergedAvatar ? { authorAvatarUrl: mergedAvatar } : {}),
+        ...(mergedQuotedTweet ? { quotedTweet: mergedQuotedTweet } : {}),
         accountId: targetAccountId,
         firstCapturedAt: earliestFirstCaptured,
       });

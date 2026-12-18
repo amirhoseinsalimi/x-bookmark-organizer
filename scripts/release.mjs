@@ -11,40 +11,28 @@ import {
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-const TARGETS = {
-  web: {
-    key: 'web',
-    label: 'Web App',
-    packageJsonPath: resolve(REPO_ROOT, 'apps/web/package.json'),
-    changelogPath: resolve(REPO_ROOT, 'apps/web/CHANGELOG.md'),
-    extraJsonPaths: [],
-    tagPrefix: 'web-v',
-  },
-  ext: {
-    key: 'ext',
-    label: 'Browser Extension',
-    packageJsonPath: resolve(REPO_ROOT, 'apps/extension/package.json'),
-    changelogPath: resolve(REPO_ROOT, 'apps/extension/CHANGELOG.md'),
-    extraJsonPaths: [resolve(REPO_ROOT, 'apps/extension/manifest.json')],
-    tagPrefix: 'ext-v',
-  },
-};
+const VERSION_JSON_PATHS = [
+  resolve(REPO_ROOT, 'apps/extension/package.json'),
+  resolve(REPO_ROOT, 'apps/extension/manifest.json'),
+  resolve(REPO_ROOT, 'apps/web/package.json'),
+];
+const CHANGELOG_PATH = resolve(REPO_ROOT, 'CHANGELOG.md');
 
 function printHelp() {
-  console.log(`Usage: pnpm release <web|ext|both> <patch|minor|major|X.Y.Z> [options]
+  console.log(`Usage: pnpm release <patch|minor|major|X.Y.Z> [options]
 
 Options:
-  --dry-run                Preview version bumps, changelog updates, commit, and tags without writing files
+  --dry-run                Preview version bump, changelog update, commit, and tag without writing files
   --no-verify              Skip pnpm typecheck, lint, build, and test before committing
-  --no-commit              Update version files and changelogs without creating a git commit or tag
-  --no-tag                 Create the release commit without creating git tag(s)
+  --no-commit              Update version files and changelog without creating a git commit or tag
+  --no-tag                 Create the release commit without creating a git tag
   --allow-empty-changelog  Allow releasing when "## [Unreleased]" has no entries
   -h, --help               Show this help message
 
 Examples:
-  pnpm release web patch
-  pnpm release ext minor
-  pnpm release both 1.1.0 --dry-run
+  pnpm release patch
+  pnpm release minor
+  pnpm release 2.0.0 --dry-run
 `);
 }
 
@@ -95,58 +83,36 @@ function main() {
     return;
   }
 
-  const { target, bump, flags } = parsed;
-  const selectedTargets = target === 'both' ? [TARGETS.web, TARGETS.ext] : [TARGETS[target]];
+  const { bump, flags } = parsed;
 
   if (!flags.dryRun && !flags.noCommit) {
     assertCleanWorkingTree();
   }
 
   const releaseDate = getTodayIsoDate();
+  const extPkg = readJson(VERSION_JSON_PATHS[0]);
+  const currentVersion = String(extPkg.version);
+  const nextVersion = computeNextVersion(currentVersion, bump);
+  const tagName = `v${nextVersion}`;
 
-  // Preflight: compute versions, validate tags & changelogs before touching any files.
-  const plans = selectedTargets.map((cfg) => {
-    const pkg = readJson(cfg.packageJsonPath);
-    const currentVersion = String(pkg.version);
-    const nextVersion = computeNextVersion(currentVersion, bump);
-    const tagName = `${cfg.tagPrefix}${nextVersion}`;
+  if (!flags.dryRun && !flags.noCommit && !flags.noTag) {
+    assertTagDoesNotExist(tagName);
+  }
 
-    if (!flags.dryRun && !flags.noCommit && !flags.noTag) {
-      assertTagDoesNotExist(tagName);
-    }
-
-    const currentChangelog = readFileSync(cfg.changelogPath, 'utf8');
-    const nextChangelog = promoteUnreleasedChangelog(currentChangelog, nextVersion, releaseDate, {
-      allowEmpty: flags.allowEmptyChangelog,
-    });
-
-    const extraFiles = cfg.extraJsonPaths.map((p) => ({
-      path: p,
-      data: { ...readJson(p), version: nextVersion },
-    }));
-
-    return {
-      cfg,
-      currentVersion,
-      nextVersion,
-      tagName,
-      nextPkg: { ...pkg, version: nextVersion },
-      nextChangelog,
-      extraFiles,
-    };
+  const currentChangelog = readFileSync(CHANGELOG_PATH, 'utf8');
+  const nextChangelog = promoteUnreleasedChangelog(currentChangelog, nextVersion, releaseDate, {
+    allowEmpty: flags.allowEmptyChangelog,
   });
 
-  const commitMessage =
-    plans.length === 1
-      ? `release(${plans[0].cfg.key}): v${plans[0].nextVersion}`
-      : `release: web v${plans[0].nextVersion}, ext v${plans[1].nextVersion}`;
+  const updatedJsonFiles = VERSION_JSON_PATHS.map((filePath) => ({
+    path: filePath,
+    data: { ...readJson(filePath), version: nextVersion },
+  }));
+
+  const commitMessage = `release: v${nextVersion}`;
 
   console.log('\nRelease plan:');
-  for (const plan of plans) {
-    console.log(
-      `  - ${plan.cfg.label}: ${plan.currentVersion} -> ${plan.nextVersion} (tag: ${plan.tagName})`,
-    );
-  }
+  console.log(`  - X Bookmark Organizer: ${currentVersion} -> ${nextVersion} (tag: ${tagName})`);
   console.log(`  - Release date: ${releaseDate}`);
   if (!flags.noCommit) {
     console.log(`  - Commit: ${commitMessage}`);
@@ -158,18 +124,13 @@ function main() {
   }
 
   const filesToStage = [];
-  for (const plan of plans) {
-    writeJson(plan.cfg.packageJsonPath, plan.nextPkg);
-    filesToStage.push(plan.cfg.packageJsonPath);
-
-    for (const extra of plan.extraFiles) {
-      writeJson(extra.path, extra.data);
-      filesToStage.push(extra.path);
-    }
-
-    writeFileSync(plan.cfg.changelogPath, plan.nextChangelog, 'utf8');
-    filesToStage.push(plan.cfg.changelogPath);
+  for (const file of updatedJsonFiles) {
+    writeJson(file.path, file.data);
+    filesToStage.push(file.path);
   }
+
+  writeFileSync(CHANGELOG_PATH, nextChangelog, 'utf8');
+  filesToStage.push(CHANGELOG_PATH);
 
   if (!flags.noVerify) {
     console.log('\nRunning verification suite (typecheck, lint, build, test)...');
@@ -184,15 +145,7 @@ function main() {
     runCommand('git', ['commit', '-m', commitMessage]);
 
     if (!flags.noTag) {
-      for (const plan of plans) {
-        runCommand('git', [
-          'tag',
-          '-a',
-          plan.tagName,
-          '-m',
-          `${plan.cfg.label} v${plan.nextVersion}`,
-        ]);
-      }
+      runCommand('git', ['tag', '-a', tagName, '-m', `X Bookmark Organizer v${nextVersion}`]);
     }
   }
 
@@ -200,14 +153,7 @@ function main() {
   if (!flags.noCommit) {
     console.log('  git push && git push --tags');
   }
-  if (plans.some((p) => p.cfg.key === 'web')) {
-    console.log('  docker compose up -d --build');
-  }
-  if (plans.some((p) => p.cfg.key === 'ext')) {
-    console.log(
-      '  docker build --target extension-export --output type=local,dest=./apps/extension/dist .  # then click Reload in chrome://extensions',
-    );
-  }
+  console.log('  pnpm build  # then reload apps/extension/dist in chrome://extensions');
 }
 
 try {

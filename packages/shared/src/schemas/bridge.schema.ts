@@ -57,22 +57,18 @@ export const DriftDiagnosticSchema = z
   })
   .strict();
 
-const TokenField = z.string().min(32).max(128);
-
 /**
- * External SPA -> MV3 Service Worker requests.
+ * Organizer app -> MV3 Service Worker internal requests.
  */
 export const BridgeRequestSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('PING_STATUS'),
-      pairingToken: TokenField,
     })
     .strict(),
   z
     .object({
       type: z.literal('START_CAPTURE'),
-      pairingToken: TokenField,
       mode: z.enum(['refetch_all', 'quick_sync']),
       expectedAccountId: z.string().regex(ACCOUNT_ID_REGEX).nullable(),
       knownTweetIds: z.array(z.string().regex(TWEET_ID_REGEX)).max(1000).optional(),
@@ -81,35 +77,19 @@ export const BridgeRequestSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('STOP_JOB'),
-      pairingToken: TokenField,
       jobId: z.string().min(1).max(128),
     })
     .strict(),
   z
     .object({
-      type: z.literal('PROPOSE_REMOVAL'),
-      pairingToken: TokenField,
+      type: z.literal('START_REMOVAL'),
       accountId: z.string().regex(ACCOUNT_ID_REGEX),
       items: z.array(RemovalProposalItemSchema).min(1).max(MAX_REMOTE_REMOVAL_WAVE),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('CANCEL_PROPOSAL'),
-      pairingToken: TokenField,
-      requestId: z.string().min(1).max(128),
     })
     .strict(),
 ]);
 
 export type BridgeRequest = z.infer<typeof BridgeRequestSchema>;
-
-export const PortAuthMessageSchema = z
-  .object({
-    type: z.literal('AUTH_PORT'),
-    pairingToken: TokenField,
-  })
-  .strict();
 
 export const BridgeErrorCodeSchema = z.enum([
   'UNAUTHORIZED',
@@ -117,8 +97,6 @@ export const BridgeErrorCodeSchema = z.enum([
   'JOB_IN_PROGRESS',
   'NO_X_TAB',
   'ACCOUNT_MISMATCH',
-  'PROPOSAL_NOT_FOUND',
-  'PROPOSAL_EXPIRED',
   'EXTENSION_UNAVAILABLE',
 ]);
 
@@ -132,8 +110,6 @@ export const BridgeResponseSchema = z.discriminatedUnion('ok', [
     activeJob: z.enum(['capture', 'removal']).nullable().optional(),
     jobId: z.string().optional(),
     requestId: z.string().optional(),
-    expiresAt: z.number().optional(),
-    pendingProposalId: z.string().nullable().optional(),
     xTab: z
       .object({
         available: z.boolean(),
@@ -166,13 +142,9 @@ export const BridgeEventSchema = z.discriminatedUnion('type', [
     jobId: z.string(),
     status: z.enum(['running', 'completed', 'interrupted', 'halted']),
     reason: HaltReasonSchema.optional(),
+    detectedAccount: AccountSummarySchema.optional(),
     capturedCount: z.number().int().min(0),
     suspectedCeiling: z.boolean().optional(),
-  }),
-  z.object({
-    type: z.literal('PROPOSAL_STATUS'),
-    requestId: z.string(),
-    status: z.enum(['awaiting_popup', 'confirmed', 'rejected', 'expired']),
   }),
   z.object({
     type: z.literal('REMOVAL_PROGRESS'),
@@ -190,19 +162,29 @@ export const BridgeEventSchema = z.discriminatedUnion('type', [
     haltReason: HaltReasonSchema.optional(),
     outcomes: z.array(RemovalItemOutcomeSchema),
   }),
+  z.object({
+    type: z.literal('TRIGGER_SYNC'),
+    mode: z.enum(['refetch_all', 'quick_sync']),
+  }),
 ]);
 
 export type BridgeEvent = z.infer<typeof BridgeEventSchema>;
 
 export const PopupMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('POPUP_GET_STATE') }).strict(),
-  z.object({ type: z.literal('POPUP_ROTATE_TOKEN') }).strict(),
   z
-    .object({ type: z.literal('POPUP_CONFIRM_PROPOSAL'), requestId: z.string().min(8).max(128) })
+    .object({
+      type: z.literal('POPUP_OPEN_ORGANIZER'),
+      query: z.string().max(200).optional(),
+    })
     .strict(),
   z
-    .object({ type: z.literal('POPUP_REJECT_PROPOSAL'), requestId: z.string().min(8).max(128) })
+    .object({
+      type: z.literal('POPUP_TRIGGER_SYNC'),
+      mode: z.enum(['refetch_all', 'quick_sync']),
+    })
     .strict(),
+  z.object({ type: z.literal('POPUP_STOP_JOB') }).strict(),
 ]);
 
 export type PopupMessage = z.infer<typeof PopupMessageSchema>;

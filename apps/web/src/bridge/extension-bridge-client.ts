@@ -1,8 +1,6 @@
 import {
   BridgeEventSchema,
   BridgeResponseSchema,
-  EXTENSION_ID,
-  PAIRING_TOKEN_SESSION_KEY,
   type BridgeEventListener,
   type BridgeRequest,
   type BridgeResponse,
@@ -10,58 +8,53 @@ import {
   type XBridgeClient,
 } from '@xbm/shared';
 
-interface ChromePortLike {
+interface ExtensionPortLike {
   postMessage(message: unknown): void;
   disconnect(): void;
   onMessage: { addListener(cb: (msg: unknown) => void): void };
   onDisconnect: { addListener(cb: () => void): void };
 }
 
-interface ChromeRuntimeLike {
-  sendMessage(extensionId: string, message: unknown): Promise<unknown>;
-  connect(extensionId: string, connectInfo: { name: string }): ChromePortLike;
+interface ExtensionRuntimeLike {
+  id?: string;
+  sendMessage(message: unknown): Promise<unknown>;
+  connect(connectInfo: { name: string }): ExtensionPortLike;
 }
 
-function getChromeRuntime(): ChromeRuntimeLike | null {
-  const win = typeof window !== 'undefined' ? (window as unknown as { chrome?: { runtime?: ChromeRuntimeLike } }) : undefined;
-  const runtime = win?.chrome?.runtime;
-  if (!runtime || typeof runtime.sendMessage !== 'function') {
+interface ExtensionPermissionsLike {
+  contains?(permissions: { origins: string[] }): Promise<boolean>;
+  request?(permissions: { origins: string[] }): Promise<boolean>;
+}
+
+interface ExtensionApiLike {
+  runtime?: ExtensionRuntimeLike;
+  permissions?: ExtensionPermissionsLike;
+}
+
+const X_HOST_ORIGINS = ['https://x.com/*'];
+
+function getExtensionApi(): ExtensionApiLike | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    browser?: ExtensionApiLike;
+    chrome?: ExtensionApiLike;
+  };
+  const api = win.browser?.runtime ? win.browser : win.chrome;
+  if (!api?.runtime || typeof api.runtime.sendMessage !== 'function') {
     return null;
   }
-  return runtime;
+  return api;
 }
 
 /**
- * Hardened SPA client for communicating with the unpacked MV3 extension bridge (IF-002):
- * - Stores pairing token strictly in window.sessionStorage (never localStorage or URLs)
- * - Validates every response and streaming event via Zod schemas
+ * Transport adapter for communicating between the React organizer app and the
+ * MV3 background worker via internal extension messaging (Chrome & Firefox).
+ * Kept behind the XBridgeClient port interface so the UI stays decoupled.
  */
 export class ChromeExtensionBridgeClient implements XBridgeClient {
   private readonly listeners = new Set<BridgeEventListener>();
-  private port: ChromePortLike | null = null;
+  private port: ExtensionPortLike | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-
-  getPairingToken(): string | null {
-    try {
-      return window.sessionStorage.getItem(PAIRING_TOKEN_SESSION_KEY);
-    } catch {
-      return null;
-    }
-  }
-
-  setPairingToken(token: string | null): void {
-    try {
-      if (token && token.trim().length > 0) {
-        window.sessionStorage.setItem(PAIRING_TOKEN_SESSION_KEY, token.trim());
-        this.connectEventPort(token.trim());
-      } else {
-        window.sessionStorage.removeItem(PAIRING_TOKEN_SESSION_KEY);
-        this.disconnectPort();
-      }
-    } catch {
-      // Ignore unavailable sessionStorage
-    }
-  }
 
   private clearReconnectTimer(): void {
     if (this.reconnectTimer !== null) {
@@ -82,14 +75,14 @@ export class ChromeExtensionBridgeClient implements XBridgeClient {
     }
   }
 
-  private connectEventPort(token: string): void {
+  private connectEventPort(): void {
     this.disconnectPort();
-    const runtime = getChromeRuntime();
+    const runtime = getExtensionApi()?.runtime;
     if (!runtime || typeof runtime.connect !== 'function') return;
 
     try {
       const connectedAt = Date.now();
-      const port = runtime.connect(EXTENSION_ID, { name: 'xbm-events' });
+      const port = runtime.connect({ name: 'xbm-events' });
       port.onMessage.addListener((raw) => {
         const parsed = BridgeEventSchema.safeParse(raw);
         if (!parsed.success) return;
@@ -100,63 +93,77 @@ export class ChromeExtensionBridgeClient implements XBridgeClient {
       port.onDisconnect.addListener(() => {
         if (this.port !== port) return;
         this.port = null;
-        // MV3 service workers go idle after ~30s and close open ports.
-        // If the port stayed alive (meaning AUTH_PORT succeeded) and the tab is visible,
-        // automatically re-establish it so extension events arrive immediately.
+        // MV3 background workers/event pages go idle after ~30s and close open ports.
+        // Re-establish automatically when the tab is visible so streaming events arrive seamlessly.
         const livedMs = Date.now() - connectedAt;
-        const currentToken = this.getPairingToken();
         const isVisible =
           typeof document === 'undefined' || document.visibilityState === 'visible';
-        if (livedMs >= 1500 && currentToken && this.listeners.size > 0 && isVisible) {
+        if (livedMs >= 1500 && this.listeners.size > 0 && isVisible) {
           this.clearReconnectTimer();
           this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
-            const latestToken = this.getPairingToken();
-            if (!this.port && latestToken && this.listeners.size > 0) {
-              this.connectEventPort(latestToken);
+            if (!this.port && this.listeners.size > 0) {
+              this.connectEventPort();
             }
           }, 1000);
         }
       });
-      port.postMessage({ type: 'AUTH_PORT', pairingToken: token });
       this.port = port;
     } catch {
       this.port = null;
     }
   }
 
-  async sendRequest(request: Omit<BridgeRequest, 'pairingToken'>): Promise<BridgeResponse> {
-    const runtime = getChromeRuntime();
+  /**
+   * Firefox MV3 treats host_permissions as user-optional; requesting them inside a
+   * button click gesture ensures seamless first-run access on Firefox while remaining
+   * an instant no-op on Chromium where https://x.com/* is already granted at install.
+   */
+  private async ensureXHostPermission(): Promise<BridgeResponse | null> {
+    const perms = getExtensionApi()?.permissions;
+    if (!perms?.contains || !perms?.request) {
+      return null;
+    }
+    try {
+      const hasPermission = await perms.contains({ origins: X_HOST_ORIGINS });
+      if (hasPermission) return null;
+      const granted = await perms.request({ origins: X_HOST_ORIGINS });
+      if (granted) return null;
+      return {
+        ok: false,
+        code: 'UNAUTHORIZED',
+        message:
+          'Permission for https://x.com/* is required to sync or remove bookmarks. Grant access when prompted (or in Firefox Add-ons → X Bookmark Organizer → Permissions).',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async sendRequest(request: BridgeRequest): Promise<BridgeResponse> {
+    const runtime = getExtensionApi()?.runtime;
     if (!runtime) {
       return {
         ok: false,
         code: 'EXTENSION_UNAVAILABLE',
-        message: 'Extension not detected. Make sure X Bookmark Organizer Bridge is installed and enabled in your browser.',
+        message:
+          'Background service worker is unavailable. Open X Bookmark Organizer from the browser extension.',
       };
     }
 
-    const token = this.getPairingToken();
-    if (!token) {
-      return {
-        ok: false,
-        code: 'UNAUTHORIZED',
-        message: 'Paste the pairing token from the extension popup first.',
-      };
-    }
-
-    // Re-establish streaming event port automatically if the MV3 service worker went idle and disconnected it
+    // Re-establish streaming event port automatically if the MV3 background went idle
     if (!this.port && this.listeners.size > 0) {
-      this.connectEventPort(token);
+      this.connectEventPort();
     }
 
     try {
-      const raw = await runtime.sendMessage(EXTENSION_ID, { ...request, pairingToken: token });
+      const raw = await runtime.sendMessage(request);
       const parsed = BridgeResponseSchema.safeParse(raw);
       if (!parsed.success) {
         return {
           ok: false,
           code: 'INVALID_REQUEST',
-          message: 'Received an unexpected response from the extension.',
+          message: 'Received an unexpected response from the extension background worker.',
         };
       }
       return parsed.data;
@@ -164,7 +171,7 @@ export class ChromeExtensionBridgeClient implements XBridgeClient {
       return {
         ok: false,
         code: 'EXTENSION_UNAVAILABLE',
-        message: 'Could not reach the extension. Make sure it is enabled in your browser.',
+        message: 'Could not reach the extension background worker. Reload the extension and try again.',
       };
     }
   }
@@ -173,46 +180,45 @@ export class ChromeExtensionBridgeClient implements XBridgeClient {
     return this.sendRequest({ type: 'PING_STATUS' });
   }
 
-  startCapture(options: {
+  async startCapture(options: {
     mode: 'refetch_all' | 'quick_sync';
     expectedAccountId: string | null;
     knownTweetIds?: string[];
   }): Promise<BridgeResponse> {
+    const permDenied = await this.ensureXHostPermission();
+    if (permDenied) return permDenied;
     return this.sendRequest({
       type: 'START_CAPTURE',
       mode: options.mode,
       expectedAccountId: options.expectedAccountId,
       ...(options.knownTweetIds ? { knownTweetIds: options.knownTweetIds } : {}),
-    } as Omit<BridgeRequest, 'pairingToken'>);
+    });
   }
 
   stopJob(jobId: string): Promise<BridgeResponse> {
-    return this.sendRequest({ type: 'STOP_JOB', jobId } as Omit<BridgeRequest, 'pairingToken'>);
+    return this.sendRequest({ type: 'STOP_JOB', jobId });
   }
 
-  proposeRemoval(accountId: string, items: RemovalProposalItem[]): Promise<BridgeResponse> {
+  async startRemoval(accountId: string, items: RemovalProposalItem[]): Promise<BridgeResponse> {
+    const permDenied = await this.ensureXHostPermission();
+    if (permDenied) return permDenied;
     return this.sendRequest({
-      type: 'PROPOSE_REMOVAL',
+      type: 'START_REMOVAL',
       accountId,
       items,
-    } as Omit<BridgeRequest, 'pairingToken'>);
-  }
-
-  cancelProposal(requestId: string): Promise<BridgeResponse> {
-    return this.sendRequest({
-      type: 'CANCEL_PROPOSAL',
-      requestId,
-    } as Omit<BridgeRequest, 'pairingToken'>);
+    });
   }
 
   subscribe(listener: BridgeEventListener): () => void {
     this.listeners.add(listener);
-    const existingToken = this.getPairingToken();
-    if (existingToken && !this.port) {
-      this.connectEventPort(existingToken);
+    if (!this.port) {
+      this.connectEventPort();
     }
     return () => {
       this.listeners.delete(listener);
+      if (this.listeners.size === 0) {
+        this.disconnectPort();
+      }
     };
   }
 }

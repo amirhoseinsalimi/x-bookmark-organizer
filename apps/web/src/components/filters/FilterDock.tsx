@@ -25,6 +25,8 @@ import { DatePicker } from '../ui/DatePicker.tsx';
 export interface FilterDockProps {
   searchInputRef: RefObject<HTMLInputElement | null>;
   collapsed?: boolean;
+  pinned?: boolean;
+  onClosePinned?: () => void;
   onOpenManageTags: () => void;
 }
 
@@ -72,6 +74,8 @@ export function countActiveFilterDimensions(criteria: {
 export function FilterDock({
   searchInputRef,
   collapsed = false,
+  pinned = false,
+  onClosePinned,
   onOpenManageTags,
 }: FilterDockProps) {
   const { criteria, tags, bookmarks, tagUsageCounts } = useWorkspaceState();
@@ -112,63 +116,80 @@ export function FilterDock({
     <aside
       aria-label="Search and filters"
       className={cn(
-        'border-b border-[var(--x-border)] bg-[var(--x-surface)] px-4 py-3 transition-all',
+        'border-b border-[var(--x-border)] bg-[var(--x-surface)] px-3 py-3 transition-all sm:px-4',
+        pinned && 'border-b-2 border-[var(--x-border-strong)]',
         collapsed && 'hidden',
       )}
     >
       <div className="flex flex-col gap-2.5">
+        {pinned && onClosePinned && (
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--x-border)] pb-2">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--x-muted)]">
+              Search &amp; Filters
+            </span>
+            <button
+              type="button"
+              onClick={onClosePinned}
+              className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--x-border-strong)] bg-[var(--x-bg)] px-2.5 text-xs font-semibold text-[var(--x-text)] transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Done</span>
+            </button>
+          </div>
+        )}
+
         {/* Row 1: X Pill Search + ClickUp-style One-Click Content Facet Chips */}
         <div className="flex flex-wrap items-center gap-2">
-          <div role="search" aria-label="Bookmark search" className="relative min-w-[220px] flex-1">
+          <div role="search" aria-label="Bookmark search" className="relative min-w-0 w-full sm:min-w-[220px] sm:flex-1">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--x-muted)]"
               aria-hidden="true"
             />
-            <input
-              ref={searchInputRef}
-              type="search"
-              aria-label="Search bookmarks"
-              placeholder='Search bookmarks, keywords or "exact phrase"...'
-              value={criteria.searchQuery}
-              onChange={(e) => setCriteria({ searchQuery: e.currentTarget.value })}
-              className="h-9 w-full rounded-full border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] pl-10 pr-12 text-sm text-[var(--x-text)] placeholder:text-[var(--x-muted)] transition-colors focus:border-[var(--x-accent)] focus:outline-none"
-            />
-            {criteria.searchQuery.length > 0 ? (
-              <button
-                type="button"
-                aria-label="Clear search query"
-                onClick={() => setCriteria({ searchQuery: '' })}
-                className="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--x-accent)] text-white hover:bg-[var(--x-accent-hover)] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            ) : (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-[var(--x-border)] bg-[var(--x-surface)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--x-muted)]"
-              >
-                ⌘K
-              </span>
-            )}
-          </div>
+              <input
+                ref={searchInputRef}
+                type="search"
+                aria-label="Search bookmarks"
+                placeholder='Search bookmarks, keywords or "exact phrase"...'
+                value={criteria.searchQuery}
+                onChange={(e) => setCriteria({ searchQuery: e.currentTarget.value })}
+                className="h-9 w-full rounded-full border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] pl-10 pr-9 text-sm text-[var(--x-text)] placeholder:text-[var(--x-muted)] transition-colors focus:border-[var(--x-accent)] focus:outline-none sm:pr-12"
+              />
+              {criteria.searchQuery.length > 0 ? (
+                <button
+                  type="button"
+                  aria-label="Clear search query"
+                  onClick={() => setCriteria({ searchQuery: '' })}
+                  className="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--x-accent)] text-white hover:bg-[var(--x-accent-hover)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md border border-[var(--x-border)] bg-[var(--x-surface)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--x-muted)] sm:inline-block"
+                >
+                  ⌘K
+                </span>
+              )}
+            </div>
 
           <div
             role="group"
             aria-label="Attachments and content filters"
-            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[var(--x-border)] bg-[var(--x-input-bg)] p-0.5"
+            className="grid w-full grid-cols-2 gap-1 rounded-2xl border border-[var(--x-border)] bg-[var(--x-input-bg)] p-1 min-[360px]:grid-cols-4 sm:inline-flex sm:w-auto sm:rounded-full sm:p-0.5"
           >
             <button
               type="button"
               aria-pressed={criteria.hasImages}
               onClick={() => setCriteria({ hasImages: !criteria.hasImages })}
               className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors cursor-pointer',
+                'inline-flex h-7 items-center justify-center gap-1 rounded-full border px-2 text-xs font-semibold transition-colors cursor-pointer sm:gap-1.5 sm:px-2.5',
                 criteria.hasImages
                   ? 'border-[var(--x-accent)]/50 bg-[var(--x-accent-soft)] text-[var(--x-accent-text)]'
                   : 'border-transparent text-[var(--x-secondary)] hover:bg-[var(--x-surface-hover)] hover:text-[var(--x-text)]',
               )}
             >
-              <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Images
             </button>
             <button
@@ -176,13 +197,13 @@ export function FilterDock({
               aria-pressed={criteria.hasVideos}
               onClick={() => setCriteria({ hasVideos: !criteria.hasVideos })}
               className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors cursor-pointer',
+                'inline-flex h-7 items-center justify-center gap-1 rounded-full border px-2 text-xs font-semibold transition-colors cursor-pointer sm:gap-1.5 sm:px-2.5',
                 criteria.hasVideos
                   ? 'border-[var(--x-accent)]/50 bg-[var(--x-accent-soft)] text-[var(--x-accent-text)]'
                   : 'border-transparent text-[var(--x-secondary)] hover:bg-[var(--x-surface-hover)] hover:text-[var(--x-text)]',
               )}
             >
-              <Film className="h-3.5 w-3.5" aria-hidden="true" />
+              <Film className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Videos
             </button>
             <button
@@ -190,13 +211,13 @@ export function FilterDock({
               aria-pressed={criteria.hasLinks}
               onClick={() => setCriteria({ hasLinks: !criteria.hasLinks })}
               className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors cursor-pointer',
+                'inline-flex h-7 items-center justify-center gap-1 rounded-full border px-2 text-xs font-semibold transition-colors cursor-pointer sm:gap-1.5 sm:px-2.5',
                 criteria.hasLinks
                   ? 'border-[var(--x-accent)]/50 bg-[var(--x-accent-soft)] text-[var(--x-accent-text)]'
                   : 'border-transparent text-[var(--x-secondary)] hover:bg-[var(--x-surface-hover)] hover:text-[var(--x-text)]',
               )}
             >
-              <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Links
             </button>
             <button
@@ -204,13 +225,13 @@ export function FilterDock({
               aria-pressed={criteria.untaggedOnly}
               onClick={() => setCriteria({ untaggedOnly: !criteria.untaggedOnly })}
               className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors cursor-pointer',
+                'inline-flex h-7 items-center justify-center gap-1 rounded-full border px-2 text-xs font-semibold transition-colors cursor-pointer sm:gap-1.5 sm:px-2.5',
                 criteria.untaggedOnly
                   ? 'border-[var(--x-accent)]/50 bg-[var(--x-accent-soft)] text-[var(--x-accent-text)]'
                   : 'border-transparent text-[var(--x-secondary)] hover:bg-[var(--x-surface-hover)] hover:text-[var(--x-text)]',
               )}
             >
-              <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+              <Tag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Untagged
             </button>
           </div>
@@ -219,32 +240,33 @@ export function FilterDock({
         {/* Row 2: ClickUp-Style Structured Inline Field Blocks (Author + Non-Native Calendar Date Range) */}
         <div className="grid grid-cols-1 gap-2">
           {/* Author block */}
-          <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-[var(--x-border)] bg-[var(--x-input-bg)] px-2.5 py-1">
-            <span className="inline-flex shrink-0 items-center gap-1.5 border-r border-[var(--x-border)] pr-2 text-[11px] font-bold uppercase tracking-wider text-[var(--x-muted)]">
+          <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-[var(--x-border)] bg-[var(--x-input-bg)] px-2.5 py-1.5 sm:flex-row sm:items-center sm:gap-1.5 sm:py-1">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--x-muted)] sm:border-r sm:border-[var(--x-border)] sm:pr-2">
               <User className="h-3.5 w-3.5" aria-hidden="true" />
               Author
             </span>
-            <input
-              type="text"
-              aria-label="Author display name"
-              placeholder="Display name…"
-              value={criteria.authorDisplayName}
-              onChange={(e) => setCriteria({ authorDisplayName: e.currentTarget.value })}
-              className="h-7 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-xs text-[var(--x-text)] placeholder:text-[var(--x-muted)] focus:bg-[var(--x-surface)] focus:outline-none"
-            />
-            <span className="h-4 w-px shrink-0 bg-[var(--x-border)]" aria-hidden="true" />
-            <input
-              type="text"
-              aria-label="Author @username"
-              placeholder="@username"
-              value={criteria.authorUsername}
-              onChange={(e) => setCriteria({ authorUsername: e.currentTarget.value })}
-              className="h-7 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-xs text-[var(--x-text)] placeholder:text-[var(--x-muted)] focus:bg-[var(--x-surface)] focus:outline-none"
-            />
+            <div className="grid min-w-0 flex-1 grid-cols-2 items-center divide-x divide-[var(--x-border)]">
+              <input
+                type="text"
+                aria-label="Author display name"
+                placeholder="Display name…"
+                value={criteria.authorDisplayName}
+                onChange={(e) => setCriteria({ authorDisplayName: e.currentTarget.value })}
+                className="h-7 min-w-0 w-full rounded-l-md bg-transparent px-1.5 text-xs text-[var(--x-text)] placeholder:text-[var(--x-muted)] focus:bg-[var(--x-surface)] focus:outline-none"
+              />
+              <input
+                type="text"
+                aria-label="Author @username"
+                placeholder="@username"
+                value={criteria.authorUsername}
+                onChange={(e) => setCriteria({ authorUsername: e.currentTarget.value })}
+                className="h-7 min-w-0 w-full rounded-r-md bg-transparent px-2 text-xs text-[var(--x-text)] placeholder:text-[var(--x-muted)] focus:bg-[var(--x-surface)] focus:outline-none"
+              />
+            </div>
           </div>
 
           {/* Date Range block with custom Radix Popover + DayPicker calendars */}
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--x-border)] bg-[var(--x-input-bg)] px-2.5 py-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 rounded-xl border border-[var(--x-border)] bg-[var(--x-input-bg)] px-2.5 py-1.5 sm:py-1">
             <span className="inline-flex shrink-0 items-center gap-1.5 border-r border-[var(--x-border)] pr-2 text-[11px] font-bold uppercase tracking-wider text-[var(--x-muted)]">
               <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
               Date
@@ -258,6 +280,7 @@ export function FilterDock({
               <button
                 type="button"
                 aria-pressed={criteria.dateTarget === 'tweet'}
+                title="Filter by when the post was published on X"
                 onClick={() => toggleDateTarget('tweet')}
                 className={cn(
                   'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer',
@@ -266,11 +289,16 @@ export function FilterDock({
                     : 'text-[var(--x-muted)] hover:text-[var(--x-text)]',
                 )}
               >
-                Tweet
+                Posted
               </button>
               <button
                 type="button"
                 aria-pressed={criteria.dateTarget === 'bookmark'}
+                title={
+                  hasVerifiedBookmarkDates
+                    ? 'Filter by when the post was bookmarked on X'
+                    : 'Filter by when the bookmark was first synced into this app'
+                }
                 onClick={() => toggleDateTarget('bookmark')}
                 className={cn(
                   'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer',
@@ -279,27 +307,29 @@ export function FilterDock({
                     : 'text-[var(--x-muted)] hover:text-[var(--x-text)]',
                 )}
               >
-                {hasVerifiedBookmarkDates ? 'Bookmarked' : 'Captured'}
+                {hasVerifiedBookmarkDates ? 'Bookmarked' : 'First synced'}
               </button>
             </div>
 
-            <DatePicker
-              value={criteria.dateFrom}
-              onChange={(val) => setCriteria({ dateFrom: val })}
-              placeholder="From date"
-              ariaLabel="From date"
-              hasError={!dateValidation.valid}
-            />
-            <span className="text-xs text-[var(--x-muted)]" aria-hidden="true">
-              →
-            </span>
-            <DatePicker
-              value={criteria.dateTo}
-              onChange={(val) => setCriteria({ dateTo: val })}
-              placeholder="To date"
-              ariaLabel="To date"
-              hasError={!dateValidation.valid}
-            />
+            <div className="inline-flex items-center gap-1">
+              <DatePicker
+                value={criteria.dateFrom}
+                onChange={(val) => setCriteria({ dateFrom: val })}
+                placeholder="From date"
+                ariaLabel="From date"
+                hasError={!dateValidation.valid}
+              />
+              <span className="text-xs text-[var(--x-muted)]" aria-hidden="true">
+                →
+              </span>
+              <DatePicker
+                value={criteria.dateTo}
+                onChange={(val) => setCriteria({ dateTo: val })}
+                placeholder="To date"
+                ariaLabel="To date"
+                hasError={!dateValidation.valid}
+              />
+            </div>
 
             <div className="ml-auto inline-flex items-center gap-1">
               <button

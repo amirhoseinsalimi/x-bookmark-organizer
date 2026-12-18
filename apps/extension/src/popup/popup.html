@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>X Bookmark Organizer Bridge</title>
+    <title>X Bookmark Organizer</title>
     <link rel="stylesheet" href="./x-design-tokens.css" />
     <link rel="stylesheet" href="./popup.css" />
   </head>
@@ -21,57 +21,45 @@
           />
           <div class="brand-text">
             <h1>X Bookmark Organizer</h1>
-            <span class="brand-sub">Browser Bridge</span>
+            <span class="brand-sub">Local-first bookmark manager</span>
           </div>
         </div>
         <span id="ext-version" class="version-pill" aria-label="Extension version"></span>
       </header>
 
-      <section class="xbm-card" aria-labelledby="pairing-heading">
+      <section class="xbm-card" aria-labelledby="quick-actions-heading">
         <div class="card-head">
-          <h2 id="pairing-heading">Pairing Token</h2>
-          <span class="origin-pill">127.0.0.1:6101</span>
+          <h2 id="quick-actions-heading">Workspace</h2>
+          <span id="job-pill" class="status-pill">Ready</span>
         </div>
-        <p class="hint">
-          Copy this token and paste it into http://127.0.0.1:6101 to connect the app.
+        <p id="x-status-line" class="hint">
+          Syncing and removal open X automatically when needed.
         </p>
-        <code id="pairing-token" class="token-box">Loading…</code>
-        <div class="btn-row">
-          <button id="btn-copy-token" type="button" class="xbm-btn xbm-btn-primary">
-            Copy Token
+        <div class="btn-stack">
+          <button id="btn-open-organizer" type="button" class="xbm-btn xbm-btn-cta">
+            Open Organizer
           </button>
-          <button id="btn-rotate-token" type="button" class="xbm-btn xbm-btn-secondary">
-            Reset &amp; Disconnect
-          </button>
-        </div>
-      </section>
-
-      <section
-        id="proposal-section"
-        class="xbm-card xbm-card-danger"
-        aria-labelledby="proposal-heading"
-        hidden
-      >
-        <div class="card-head">
-          <h2 id="proposal-heading" class="danger-title">Confirm Removal on X</h2>
-          <span class="xbm-badge xbm-badge-danger">Action required</span>
-        </div>
-        <p id="proposal-summary" class="status-line"></p>
-        <p class="hint">
-          Removes these posts from your X Bookmarks. The original posts are not deleted.
-        </p>
-        <ul id="proposal-previews" class="preview-list"></ul>
-        <div class="btn-row">
-          <button id="btn-reject-proposal" type="button" class="xbm-btn xbm-btn-secondary">
-            Cancel
-          </button>
-          <button id="btn-confirm-proposal" type="button" class="xbm-btn xbm-btn-danger">
-            Confirm &amp; Remove
-          </button>
+          <div class="btn-row">
+            <button id="btn-quick-sync" type="button" class="xbm-btn xbm-btn-primary">
+              Quick Sync
+            </button>
+            <button id="btn-refetch-all" type="button" class="xbm-btn xbm-btn-secondary">
+              Refetch All
+            </button>
+            <button id="btn-stop-job" type="button" class="xbm-btn xbm-btn-danger" hidden>
+              Stop Active Task
+            </button>
+          </div>
         </div>
       </section>
 
       <p id="feedback-msg" role="status" aria-live="polite" class="feedback"></p>
+
+      <footer class="popup-footer">
+        <span>Shortcut: <kbd>Alt+Shift+B</kbd></span>
+        <span aria-hidden="true">·</span>
+        <span>Omnibox: <kbd>xbm</kbd></span>
+      </footer>
     </main>
     <script type="module" src="./popup.js"></script>
   </body>

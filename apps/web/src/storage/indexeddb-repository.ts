@@ -592,11 +592,23 @@ export class IndexedDbBookmarkRepository implements BookmarkRepository {
       ]);
 
       const nowIso = new Date().toISOString();
+      const safeAvatarUrl =
+        (envelope.account.avatarUrl ? sanitizeXMediaUrl(envelope.account.avatarUrl) : null) ??
+        existingAcc?.avatarUrl;
+      const mergedLastSyncedAt =
+        mode === 'replace'
+          ? envelope.account.lastSyncedAt ?? existingAcc?.lastSyncedAt ?? null
+          : existingAcc?.lastSyncedAt && envelope.account.lastSyncedAt
+            ? Date.parse(envelope.account.lastSyncedAt) > Date.parse(existingAcc.lastSyncedAt)
+              ? envelope.account.lastSyncedAt
+              : existingAcc.lastSyncedAt
+            : existingAcc?.lastSyncedAt ?? envelope.account.lastSyncedAt;
       const nextAccount: AccountWorkspace = {
         accountId: targetAccountId,
         username: envelope.account.username || existingAcc?.username || '',
         displayName: envelope.account.displayName || existingAcc?.displayName || '',
-        lastSyncedAt: existingAcc?.lastSyncedAt ?? envelope.account.lastSyncedAt,
+        ...(safeAvatarUrl ? { avatarUrl: safeAvatarUrl } : {}),
+        lastSyncedAt: mergedLastSyncedAt,
         lastExportedAt: existingAcc?.lastExportedAt ?? envelope.account.lastExportedAt,
         createdAt: existingAcc?.createdAt ?? envelope.account.createdAt ?? nowIso,
         updatedAt: nowIso,

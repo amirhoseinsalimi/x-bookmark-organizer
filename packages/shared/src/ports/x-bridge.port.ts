@@ -8,9 +8,7 @@ import type {
 export type BridgeEventListener = (event: BridgeEvent) => void;
 
 export interface XBridgeClient {
-  getPairingToken(): string | null;
-  setPairingToken(token: string | null): void;
-  sendRequest(request: Omit<BridgeRequest, 'pairingToken'>): Promise<BridgeResponse>;
+  sendRequest(request: BridgeRequest): Promise<BridgeResponse>;
   pingStatus(): Promise<BridgeResponse>;
   startCapture(options: {
     mode: 'refetch_all' | 'quick_sync';
@@ -18,7 +16,6 @@ export interface XBridgeClient {
     knownTweetIds?: string[];
   }): Promise<BridgeResponse>;
   stopJob(jobId: string): Promise<BridgeResponse>;
-  proposeRemoval(accountId: string, items: RemovalProposalItem[]): Promise<BridgeResponse>;
-  cancelProposal(requestId: string): Promise<BridgeResponse>;
+  startRemoval(accountId: string, items: RemovalProposalItem[]): Promise<BridgeResponse>;
   subscribe(listener: BridgeEventListener): () => void;
 }

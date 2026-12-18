@@ -32,11 +32,11 @@ export function ModalDialog({
         <DialogPrimitive.Content
           aria-describedby={description ? undefined : undefined}
           className={cn(
-            'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--x-border-strong)] bg-[var(--x-bg)] text-[var(--x-text)] shadow-2xl focus:outline-none',
+            'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-1rem)] max-h-[92dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--x-border-strong)] bg-[var(--x-bg)] text-[var(--x-text)] shadow-2xl focus:outline-none sm:w-[calc(100vw-2rem)] sm:max-h-[88vh]',
             size === 'md' ? 'max-w-[520px]' : 'max-w-[660px]',
           )}
         >
-          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--x-border)] bg-[var(--x-bg-sticky)] px-5 py-3.5 backdrop-blur-md">
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--x-border)] bg-[var(--x-bg-sticky)] px-4 py-3 backdrop-blur-md sm:px-5 sm:py-3.5">
             <DialogPrimitive.Title className="m-0 text-base font-extrabold tracking-tight text-[var(--x-text)]">
               {title}
             </DialogPrimitive.Title>
@@ -59,7 +59,7 @@ export function ModalDialog({
               {title}
             </DialogPrimitive.Description>
           )}
-          <div className="p-5">{children}</div>
+          <div className="p-4 sm:p-5">{children}</div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

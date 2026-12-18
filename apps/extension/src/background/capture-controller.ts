@@ -35,11 +35,16 @@ export function isChallengeOrLoginUrl(url: string | undefined): boolean {
 
 export type ScrollStepResult = boolean | { ok: boolean; atBottom?: boolean };
 
+export interface CaptureCompletionInfo {
+  status: 'completed' | 'interrupted' | 'halted';
+  reason?: HaltReason;
+}
+
 export interface CaptureControllerDeps {
   emitEvent: (event: BridgeEvent) => void;
   sendScrollStep: (tabId: number) => Promise<ScrollStepResult>;
   getTabUrl: (tabId: number) => Promise<string | undefined>;
-  onComplete: () => Promise<void>;
+  onComplete: (info: CaptureCompletionInfo) => Promise<void>;
   rng?: () => number;
   /** Watchdog to complete cleanly once bottom is reached and no further GraphQL pages arrive (QA B-02). */
   noResponseTimeoutMs?: number;
@@ -71,6 +76,8 @@ export class CaptureController {
   private seenTweetIds = new Set<string>();
   private knownSet = new Set<string>();
   private seenCursors = new Set<string>();
+  private lastBottomCursor: string | null = null;
+  private ignoredDuplicatePage1 = false;
   private consecutiveKnown = 0;
   private consecutiveEmptyPages = 0;
   private consecutiveScrollSendFailures = 0;
@@ -100,6 +107,8 @@ export class CaptureController {
     this.seenTweetIds = new Set();
     this.knownSet = new Set(options.knownTweetIds ?? []);
     this.seenCursors = new Set();
+    this.lastBottomCursor = null;
+    this.ignoredDuplicatePage1 = false;
     this.consecutiveKnown = 0;
     this.consecutiveEmptyPages = 0;
     this.consecutiveScrollSendFailures = 0;
@@ -140,10 +149,10 @@ export class CaptureController {
       reason: 'USER_STOPPED',
       capturedCount: count,
     });
-    await this.deps.onComplete();
+    await this.deps.onComplete({ status: 'interrupted', reason: 'USER_STOPPED' });
   }
 
-  async halt(reason: HaltReason): Promise<void> {
+  async halt(reason: HaltReason, detectedAccount?: AccountSummary): Promise<void> {
     if (!this.active) return;
     const jobId = this.active.jobId;
     const count = this.seenTweetIds.size;
@@ -155,9 +164,10 @@ export class CaptureController {
       jobId,
       status: 'halted',
       reason,
+      ...(detectedAccount ? { detectedAccount } : {}),
       capturedCount: count,
     });
-    await this.deps.onComplete();
+    await this.deps.onComplete({ status: 'halted', reason });
   }
 
   async handleCapturedPage(payload: {
@@ -195,7 +205,7 @@ export class CaptureController {
 
     // Per-page accountId verification (FR-STO-004)
     if (run.expectedAccountId && run.expectedAccountId !== payload.account.accountId) {
-      await this.halt('ACCOUNT_MISMATCH');
+      await this.halt('ACCOUNT_MISMATCH', payload.account);
       return;
     }
     if (!run.expectedAccountId) {
@@ -239,10 +249,25 @@ export class CaptureController {
       return;
     }
 
+    // Ignore a single exact duplicate of Page 1 (e.g., SSR/Relay snapshot + network revalidation of Page 1)
+    // before pagination has advanced, so it does not falsely trigger a looping-cursor stop at 20 bookmarks.
+    if (
+      newOnPage === 0 &&
+      this.seenCursors.size === 1 &&
+      payload.bottomCursor !== null &&
+      payload.bottomCursor === this.lastBottomCursor &&
+      !this.ignoredDuplicatePage1
+    ) {
+      this.ignoredDuplicatePage1 = true;
+      this.scheduleNextScroll();
+      return;
+    }
+
     const loopingCursor =
       payload.bottomCursor !== null && this.seenCursors.has(payload.bottomCursor);
     if (payload.bottomCursor) {
       this.seenCursors.add(payload.bottomCursor);
+      this.lastBottomCursor = payload.bottomCursor;
     }
 
     if (newOnPage === 0) {
@@ -276,7 +301,7 @@ export class CaptureController {
       capturedCount: count,
       ...(suspectedCeiling ? { suspectedCeiling: true } : {}),
     });
-    await this.deps.onComplete();
+    await this.deps.onComplete({ status: 'completed' });
   }
 
   private clearTimer(): void {

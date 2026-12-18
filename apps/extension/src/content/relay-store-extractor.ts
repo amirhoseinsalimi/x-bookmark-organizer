@@ -36,7 +36,7 @@ export function denormalizeRelayValue(
   ancestors: ReadonlySet<string> = new Set(),
   depth = 0,
 ): unknown {
-  if (depth > 20 || value === undefined || value === null) {
+  if (depth > 28 || value === undefined || value === null) {
     return value;
   }
   if (typeof value !== 'object') {

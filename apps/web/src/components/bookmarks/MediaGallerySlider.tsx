@@ -10,6 +10,12 @@ export interface MediaGallerySliderProps {
   safeHandle: string;
   safeIdentity: string;
   canonicalUrl: string | null;
+  /** Flush edge-to-edge layout when embedded inside a quoted tweet card */
+  embedded?: boolean;
+  /** Optional tweetId used for `o` keyboard-shortcut expansion trigger */
+  expandTriggerTweetId?: string | undefined;
+  /** Accessible subject label (defaults to `bookmark by ${safeIdentity}`) */
+  contextLabel?: string;
 }
 
 function isDirectVideoUrl(url: string): boolean {
@@ -27,7 +33,11 @@ export function MediaGallerySlider({
   safeHandle,
   safeIdentity,
   canonicalUrl,
+  embedded = false,
+  expandTriggerTweetId = tweetId,
+  contextLabel,
 }: MediaGallerySliderProps) {
+  const targetLabel = contextLabel ?? `bookmark by ${safeIdentity}`;
   const [activeIndex, setActiveIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [brokenMediaUrls, setBrokenMediaUrls] = useState<Set<string>>(() => new Set());
@@ -119,14 +129,19 @@ export function MediaGallerySlider({
 
   return (
     <div
-      className="mt-1"
+      className={embedded ? undefined : 'mt-1'}
       role={hasMultiple ? 'region' : undefined}
       aria-roledescription={hasMultiple ? 'carousel' : undefined}
-      aria-label={hasMultiple ? `Media gallery for bookmark by ${safeIdentity}` : undefined}
+      aria-label={hasMultiple ? `Media gallery for ${targetLabel}` : undefined}
     >
       <div
         dir="ltr"
-        className="relative overflow-hidden rounded-2xl border border-[var(--x-border-strong)] bg-[var(--x-surface)]"
+        className={cn(
+          'relative overflow-hidden bg-[var(--x-surface)]',
+          embedded
+            ? 'border-t border-[var(--x-border)]'
+            : 'rounded-2xl border border-[var(--x-border-strong)]',
+        )}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
@@ -177,8 +192,8 @@ export function MediaGallerySlider({
                     <button
                       type="button"
                       tabIndex={isActive ? 0 : -1}
-                      data-media-expand-trigger={isActive ? tweetId : undefined}
-                      aria-label={`Open media ${idx + 1} of ${total} in full screen for bookmark by ${safeIdentity}`}
+                      data-media-expand-trigger={isActive ? expandTriggerTweetId : undefined}
+                      aria-label={`Open media ${idx + 1} of ${total} in full screen for ${targetLabel}`}
                       onClick={() => {
                         setActiveIndex(idx);
                         setLightboxOpen(true);
@@ -194,7 +209,10 @@ export function MediaGallerySlider({
                         onError={() => {
                           setBrokenMediaUrls((prev) => new Set(prev).add(item.url));
                         }}
-                        className="mx-auto block max-h-[460px] w-full bg-[var(--x-bg)] object-contain"
+                        className={cn(
+                          'mx-auto block w-full bg-[var(--x-bg)] object-contain',
+                          embedded ? 'max-h-[340px]' : 'max-h-[460px]',
+                        )}
                       />
                       {item.type === 'video' && (
                         <span
@@ -224,7 +242,7 @@ export function MediaGallerySlider({
                             tabIndex={isActive ? 0 : -1}
                             aria-expanded={expandedAltIndex === idx}
                             aria-controls={altTextId}
-                            aria-label={`Toggle image description ${idx + 1} for bookmark by ${safeIdentity}`}
+                            aria-label={`Toggle image description ${idx + 1} for ${targetLabel}`}
                             onClick={() =>
                               setExpandedAltIndex((prev) => (prev === idx ? null : idx))
                             }
@@ -265,7 +283,7 @@ export function MediaGallerySlider({
             {canGoPrev && (
               <button
                 type="button"
-                aria-label={`Previous media for bookmark by ${safeIdentity}`}
+                aria-label={`Previous media for ${targetLabel}`}
                 onClick={goPrev}
                 className="absolute left-2.5 top-1/2 z-10 inline-flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white shadow-md backdrop-blur-xs transition-colors hover:bg-black/90"
               >
@@ -276,7 +294,7 @@ export function MediaGallerySlider({
             {canGoNext && (
               <button
                 type="button"
-                aria-label={`Next media for bookmark by ${safeIdentity}`}
+                aria-label={`Next media for ${targetLabel}`}
                 onClick={goNext}
                 className="absolute right-2.5 top-1/2 z-10 inline-flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white shadow-md backdrop-blur-xs transition-colors hover:bg-black/90"
               >
@@ -291,7 +309,7 @@ export function MediaGallerySlider({
                   <button
                     key={`dot-${item.url}-${idx}`}
                     type="button"
-                    aria-label={`Show media ${idx + 1} of ${total} for bookmark by ${safeIdentity}`}
+                    aria-label={`Show media ${idx + 1} of ${total} for ${targetLabel}`}
                     aria-current={isCurrent ? 'true' : undefined}
                     onClick={() => setActiveIndex(idx)}
                     className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 hover:bg-[var(--x-surface-hover)]"
@@ -324,7 +342,7 @@ export function MediaGallerySlider({
             className="pointer-events-none fixed inset-0 z-50 flex flex-col justify-between p-4 focus:outline-none"
           >
             <DialogPrimitive.Title className="xbm-sr-only">
-              Media viewer ({clampedIndex + 1} of {total}) for bookmark by {safeIdentity}
+              Media viewer ({clampedIndex + 1} of {total}) for {targetLabel}
             </DialogPrimitive.Title>
             <DialogPrimitive.Description className="xbm-sr-only">
               Use left and right arrow keys or navigation buttons to browse media slides, and Escape

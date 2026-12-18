@@ -79,6 +79,7 @@ const QuotedTweetSchema = z
     text: z.string().max(MAX_TWEET_TEXT_LENGTH),
     tweetCreatedAt: z.string().nullable(),
     hasMedia: z.boolean(),
+    media: z.array(MediaItemSchema).max(16).optional(),
     availabilityStatus: AvailabilityStatusSchema,
   })
   .strict();
@@ -261,9 +262,9 @@ export function parseAndValidateBackupJson(
     });
   }
 
-  const sanitizedBookmarks: BookmarkRecord[] = raw.bookmarks.map((bm) => {
-    const media: MediaItem[] = [];
-    for (const m of bm.media) {
+  const sanitizeMediaList = (rawMedia: readonly z.infer<typeof MediaItemSchema>[]): MediaItem[] => {
+    const sanitized: MediaItem[] = [];
+    for (const m of rawMedia) {
       const safeUrl = sanitizeXMediaUrl(m.url);
       if (!safeUrl) continue;
       const item: MediaItem = { type: m.type, url: safeUrl };
@@ -275,8 +276,13 @@ export function parseAndValidateBackupJson(
       if (safeAlt !== undefined) item.altText = safeAlt;
       if (m.width !== undefined) item.width = m.width;
       if (m.height !== undefined) item.height = m.height;
-      media.push(item);
+      sanitized.push(item);
     }
+    return sanitized;
+  };
+
+  const sanitizedBookmarks: BookmarkRecord[] = raw.bookmarks.map((bm) => {
+    const media = sanitizeMediaList(bm.media);
 
     const links: ExternalLink[] = [];
     for (const link of bm.links) {
@@ -311,6 +317,7 @@ export function parseAndValidateBackupJson(
       const safeQtAvatar = bm.quotedTweet.authorAvatarUrl
         ? sanitizeXMediaUrl(bm.quotedTweet.authorAvatarUrl)
         : null;
+      const qtMedia = bm.quotedTweet.media ? sanitizeMediaList(bm.quotedTweet.media) : [];
       const qt: QuotedTweet = {
         tweetId: bm.quotedTweet.tweetId,
         authorDisplayName: sanitizeBoundedText(bm.quotedTweet.authorDisplayName, 200).trim(),
@@ -318,7 +325,8 @@ export function parseAndValidateBackupJson(
         ...(safeQtAvatar ? { authorAvatarUrl: safeQtAvatar } : {}),
         text: sanitizeBoundedText(bm.quotedTweet.text, MAX_TWEET_TEXT_LENGTH),
         tweetCreatedAt: bm.quotedTweet.tweetCreatedAt,
-        hasMedia: bm.quotedTweet.hasMedia,
+        hasMedia: bm.quotedTweet.hasMedia || qtMedia.length > 0,
+        ...(qtMedia.length > 0 ? { media: qtMedia } : {}),
         availabilityStatus: bm.quotedTweet.availabilityStatus,
       };
       record.quotedTweet = qt;

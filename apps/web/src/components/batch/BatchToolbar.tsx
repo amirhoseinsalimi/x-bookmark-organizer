@@ -72,7 +72,7 @@ export function BatchToolbar({ onOpenStagedModal }: BatchToolbarProps) {
     <section
       aria-label="Batch actions"
       className={cn(
-        'border-b border-[var(--x-border)] px-4 py-2 transition-colors',
+        'border-b border-[var(--x-border)] px-3 py-2 transition-colors sm:px-4',
         hasSelection ? 'bg-[var(--x-accent-soft)] border-[var(--x-accent)]/35' : 'bg-[var(--x-bg)]',
       )}
     >

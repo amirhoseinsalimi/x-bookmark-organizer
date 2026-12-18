@@ -121,11 +121,21 @@ function extractTweetText(tweetObj: UnknownRecord): string {
 }
 
 function extractMedia(tweetObj: UnknownRecord, legacy: UnknownRecord | null): MediaItem[] {
-  // New x-web Relay schema uses media_entities2; legacy uses legacy.extended_entities.media / legacy.entities.media
-  const relayMedia = Array.isArray(tweetObj['media_entities2']) ? tweetObj['media_entities2'] : null;
-  const extEntities = asRecord(legacy?.['extended_entities']) ?? asRecord(legacy?.['entities']);
-  const legacyMedia = Array.isArray(extEntities?.['media']) ? extEntities['media'] : [];
-  const mediaList = relayMedia && relayMedia.length > 0 ? relayMedia : legacyMedia;
+  // New x-web Relay schema uses media_entities2 / media_entities; legacy uses legacy.extended_entities.media / legacy.entities.media
+  const relayMedia2 = Array.isArray(tweetObj['media_entities2']) ? tweetObj['media_entities2'] : null;
+  const relayMedia1 = Array.isArray(tweetObj['media_entities']) ? tweetObj['media_entities'] : null;
+  const extMedia = Array.isArray(asRecord(legacy?.['extended_entities'])?.['media'])
+    ? (asRecord(legacy?.['extended_entities'])?.['media'] as unknown[])
+    : null;
+  const entMedia = Array.isArray(asRecord(legacy?.['entities'])?.['media'])
+    ? (asRecord(legacy?.['entities'])?.['media'] as unknown[])
+    : null;
+  const mediaList =
+    (relayMedia2 && relayMedia2.length > 0 ? relayMedia2 : null) ??
+    (relayMedia1 && relayMedia1.length > 0 ? relayMedia1 : null) ??
+    (extMedia && extMedia.length > 0 ? extMedia : null) ??
+    (entMedia && entMedia.length > 0 ? entMedia : null) ??
+    [];
   const items: MediaItem[] = [];
 
   for (const rawMedia of mediaList) {
@@ -241,6 +251,7 @@ function extractQuotedTweet(tweetObj: UnknownRecord): QuotedTweet | undefined {
     text: extractTweetText(qtObj),
     tweetCreatedAt: extractTweetCreatedAt(qtObj, qtLegacy),
     hasMedia: qtMedia.length > 0,
+    ...(qtMedia.length > 0 ? { media: qtMedia } : {}),
     availabilityStatus: 'Active',
   };
 }

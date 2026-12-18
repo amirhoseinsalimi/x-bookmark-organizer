@@ -14,7 +14,6 @@ import type {
 import { MAX_IMPORT_BYTES } from '@xbm/shared';
 import { runWcagAudit } from '../../../../tests/setup/axe-helper.ts';
 import { App } from '../App.tsx';
-import { APP_VERSION } from '../version.ts';
 import { IndexedDbBookmarkRepository } from '../storage/indexeddb-repository.ts';
 
 let dbSeq = 0;
@@ -48,23 +47,17 @@ function makeBookmark(id: string, overrides?: Partial<BookmarkRecord>): Bookmark
 }
 
 function createMockBridge(options?: {
-  initialToken?: string | null;
   startCaptureResponse?: BridgeResponse;
 }) {
-  let token: string | null = options?.initialToken ?? null;
   const listeners = new Set<BridgeEventListener>();
 
   const bridge: XBridgeClient & { emit: (event: BridgeEvent) => void } = {
-    getPairingToken: () => token,
-    setPairingToken: (t) => {
-      token = t;
-    },
     sendRequest: vi.fn(async (): Promise<BridgeResponse> => ({ ok: true as const })),
     pingStatus: vi.fn(
       async (): Promise<BridgeResponse> => ({
         ok: true as const,
         connected: true,
-        extensionVersion: '1.0.0',
+        extensionVersion: '2.0.0',
         activeJob: null,
         xTab: {
           available: true,
@@ -78,14 +71,13 @@ function createMockBridge(options?: {
         options?.startCaptureResponse ?? { ok: true as const, jobId: 'job-1' },
     ),
     stopJob: vi.fn(async (): Promise<BridgeResponse> => ({ ok: true as const })),
-    proposeRemoval: vi.fn(
+    startRemoval: vi.fn(
       async (): Promise<BridgeResponse> => ({
         ok: true as const,
+        jobId: 'rem-wave-1',
         requestId: 'req-wave-1',
-        expiresAt: Date.now() + 300_000,
       }),
     ),
-    cancelProposal: vi.fn(async (): Promise<BridgeResponse> => ({ ok: true as const })),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -121,7 +113,7 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
   it('supports TagManagerModal CRUD, 0 initial tags, case-insensitive duplicate guard, and delete cascade confirmation (FR-TAG-001..004)', async () => {
     const user = userEvent.setup();
     const repo = createIsolatedRepo();
-    const bridge = createMockBridge({ initialToken: 'a'.repeat(64) });
+    const bridge = createMockBridge();
     await repo.commitCapturePage(
       { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
       [makeBookmark('1900001')],
@@ -188,7 +180,7 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
   it('rejects >50 MB files before reading, surfaces malformed JSON errors, and handles StagedRemovalView Wave 1 + manual unbookmark links', async () => {
     const user = userEvent.setup();
     const repo = createIsolatedRepo();
-    const bridge = createMockBridge({ initialToken: 'a'.repeat(64) });
+    const bridge = createMockBridge();
     await repo.commitCapturePage(
       { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
       [makeBookmark('1900001', { text: 'Stage target tweet' })],
@@ -232,8 +224,8 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
     await user.click(within(stagedDialog).getByRole('button', { name: 'Remove from X (1)' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     expect(within(confirmDialog).getByText(/will not be deleted/i)).toBeInTheDocument();
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Continue (1)' }));
-    expect(bridge.proposeRemoval).toHaveBeenCalledTimes(1);
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Confirm & Remove (1)' }));
+    expect(bridge.startRemoval).toHaveBeenCalledTimes(1);
   });
 
   it('moves focus to summary heading on explicit page click without stealing focus when typing search from Page 2 (FR-BRW-004, QA M-03)', async () => {
@@ -273,7 +265,6 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
     const user = userEvent.setup();
     const repo = createIsolatedRepo();
     const bridge = createMockBridge({
-      initialToken: 'a'.repeat(64),
       startCaptureResponse: {
         ok: false,
         code: 'ACCOUNT_MISMATCH',
@@ -290,7 +281,8 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
     expect(darkAudit).toEqual([]);
 
     // Trigger capture -> ACCOUNT_MISMATCH opens ConfirmAlertDialog
-    await user.click(screen.getByRole('button', { name: 'Sync & Extension' }));
+    const nav = screen.getByRole('navigation', { name: 'Workspace navigation' });
+    await user.click(within(nav).getByRole('button', { name: 'Sync Bookmarks' }));
     await user.click(await screen.findByRole('button', { name: 'Refetch All' }));
 
     const mismatchDialog = await screen.findByRole('alertdialog');
@@ -354,7 +346,7 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
   it('shows sync loading indicators in both the Sync modal and main screen while importing bookmarks', async () => {
     const user = userEvent.setup();
     const repo = createIsolatedRepo();
-    const bridge = createMockBridge({ initialToken: 'a'.repeat(64) });
+    const bridge = createMockBridge();
     await repo.commitCapturePage(
       { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
       [makeBookmark('1900001')],
@@ -364,13 +356,12 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
     renderApp(repo, bridge);
     await waitFor(() => expect(screen.getByText(/Showing 1–1 of 1 bookmarks/)).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: 'Sync & Extension' }));
+    await user.click(screen.getByRole('button', { name: 'Sync Bookmarks' }));
     await user.click(await screen.findByRole('button', { name: 'Refetch All' }));
 
-    // Active loading indicator inside Sync modal & visible App + Extension version badges
+    // Active loading indicator inside Sync modal & visible unified version badge
     const syncDialog = screen.getByRole('dialog');
-    expect(within(syncDialog).getByText(`App v${APP_VERSION}`)).toBeInTheDocument();
-    expect(within(syncDialog).getByText('Extension v1.0.0')).toBeInTheDocument();
+    expect(within(syncDialog).getByText('v2.0.0')).toBeInTheDocument();
     expect(await within(syncDialog).findByText(/Syncing bookmarks…/)).toBeInTheDocument();
 
     // Active loading indicator on the main screen as well

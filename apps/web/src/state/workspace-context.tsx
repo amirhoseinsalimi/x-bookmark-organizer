@@ -67,11 +67,10 @@ export interface WorkspaceActions {
   deleteUnavailableLocally(tweetIds?: string[]): Promise<void>;
   exportBackup(): Promise<BackupEnvelope | null>;
   importBackup(envelope: BackupEnvelope, mode: 'merge' | 'replace', targetAccountId: string): Promise<void>;
-  pairExtensionToken(token: string): Promise<void>;
   refreshExtensionStatus(): Promise<void>;
   startCapture(mode: 'refetch_all' | 'quick_sync'): Promise<void>;
   stopActiveJob(): Promise<void>;
-  proposeRemoteRemovalWave(
+  startRemoteRemovalWave(
     tweetIds: string[],
     options?: { deleteLocally?: boolean },
   ): Promise<void>;
@@ -115,8 +114,15 @@ export function WorkspaceProvider({
   bridge,
 }: WorkspaceProviderProps) {
   const initialUrlStateRef = useRef<ReturnType<typeof readViewStateFromUrl> | null>(null);
+  const pendingUrlSyncModeRef = useRef<'refetch_all' | 'quick_sync' | null>(null);
   if (initialUrlStateRef.current === null) {
     initialUrlStateRef.current = readViewStateFromUrl();
+    if (typeof window !== 'undefined') {
+      const rawSync = new URLSearchParams(window.location.search).get('sync');
+      if (rawSync === 'quick_sync' || rawSync === 'refetch_all') {
+        pendingUrlSyncModeRef.current = rawSync;
+      }
+    }
   }
   const pendingUrlTagTokensRef = useRef<string[]>(initialUrlStateRef.current.rawTagTokens);
   const prevStatusTabRef = useRef(initialUrlStateRef.current.criteria.statusFilter);
@@ -196,26 +202,14 @@ export function WorkspaceProvider({
   useEffect(() => {
     if (!bridge) return;
     let active = true;
-    const syncStatus = (markInitialPending = false) => {
-      const existingToken = bridge.getPairingToken();
-      if (!existingToken) return;
-      if (markInitialPending) {
-        dispatch({
-          type: 'SET_EXTENSION_STATUS',
-          paired: false,
-          connected: false,
-          hasPairingToken: true,
-        });
-      }
+    const syncStatus = () => {
       void bridge.pingStatus().then((res) => {
         if (!active) return;
         if (res.ok) {
           dispatch({
             type: 'SET_EXTENSION_STATUS',
-            paired: true,
             connected: true,
             extensionVersion: res.extensionVersion ?? null,
-            hasPairingToken: true,
             ...(res.xTab
               ? {
                   xTabAvailable: res.xTab.available,
@@ -226,27 +220,20 @@ export function WorkspaceProvider({
               : {}),
           });
         } else {
-          if (res.code === 'UNAUTHORIZED') {
-            // Clear stale session token (e.g. after reloading the extension) so we don't burn
-            // failed-auth attempts on focus and the user can immediately paste the new token.
-            bridge.setPairingToken(null);
-          }
           dispatch({
             type: 'SET_EXTENSION_STATUS',
-            paired: false,
             connected: false,
-            hasPairingToken: Boolean(bridge.getPairingToken()),
           });
         }
       });
     };
 
-    syncStatus(true);
+    syncStatus();
 
-    const onFocus = () => syncStatus(false);
+    const onFocus = () => syncStatus();
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        syncStatus(false);
+        syncStatus();
       }
     };
     window.addEventListener('focus', onFocus);
@@ -404,6 +391,12 @@ export function WorkspaceProvider({
             }
             announceThrottledSync(`Sync complete: ${event.capturedCount} bookmarks saved.`, true);
           } else if (event.status === 'halted') {
+            if (event.reason === 'ACCOUNT_MISMATCH' && event.detectedAccount) {
+              dispatch({
+                type: 'SET_ACCOUNT_MISMATCH_PROMPT',
+                prompt: { detectedAccount: event.detectedAccount, context: 'capture' },
+              });
+            }
             dispatch({
               type: 'SET_ALERT',
               message: `Sync stopped (${event.reason ?? 'X error'}). Bookmarks synced so far were saved. Check your X tab before trying again.`,
@@ -417,23 +410,9 @@ export function WorkspaceProvider({
           break;
         }
 
-        case 'PROPOSAL_STATUS':
-          if (event.status === 'rejected' || event.status === 'expired') {
-            deleteLocallyRequestsRef.current.delete(event.requestId);
-          }
-          dispatch({
-            type: 'SET_REMOVAL_JOB',
-            job: {
-              ...current.removalJob,
-              requestId: event.requestId,
-              status:
-                event.status === 'awaiting_popup'
-                  ? 'awaiting_popup'
-                  : event.status === 'confirmed'
-                    ? 'running'
-                    : 'idle',
-            },
-          });
+        case 'TRIGGER_SYNC':
+          pendingUrlSyncModeRef.current = event.mode;
+          dispatch({ type: 'SET_STATUS', message: 'Starting sync from extension popup…' });
           break;
 
         case 'REMOVAL_PROGRESS': {
@@ -1048,49 +1027,14 @@ export function WorkspaceProvider({
         }
       },
 
-      async pairExtensionToken(token) {
-        if (!bridge) return;
-        bridge.setPairingToken(token.trim());
-        const res = await bridge.pingStatus();
-        if (res.ok) {
-          dispatch({
-            type: 'SET_EXTENSION_STATUS',
-            paired: true,
-            connected: true,
-            extensionVersion: res.extensionVersion ?? null,
-            hasPairingToken: true,
-            ...(res.xTab
-              ? {
-                  xTabAvailable: res.xTab.available,
-                  xTabOnBookmarks: res.xTab.onBookmarksPage,
-                  xTabAccountId: res.xTab.account?.accountId ?? null,
-                  xTabUsername: res.xTab.account?.username ?? null,
-                }
-              : {}),
-          });
-          dispatch({ type: 'SET_STATUS', message: 'Connected to the browser extension.' });
-        } else {
-          bridge.setPairingToken(null);
-          dispatch({
-            type: 'SET_EXTENSION_STATUS',
-            paired: false,
-            connected: false,
-            hasPairingToken: false,
-          });
-          dispatch({ type: 'SET_ALERT', message: res.message });
-        }
-      },
-
       async refreshExtensionStatus() {
-        if (!bridge || !bridge.getPairingToken()) return;
+        if (!bridge) return;
         const res = await bridge.pingStatus();
         if (res.ok) {
           dispatch({
             type: 'SET_EXTENSION_STATUS',
-            paired: true,
             connected: true,
             extensionVersion: res.extensionVersion ?? null,
-            hasPairingToken: true,
             ...(res.xTab
               ? {
                   xTabAvailable: res.xTab.available,
@@ -1101,25 +1045,18 @@ export function WorkspaceProvider({
               : {}),
           });
         } else {
-          if (res.code === 'UNAUTHORIZED') {
-            // Clear stale session token (e.g. after reloading the extension) so we don't burn
-            // failed-auth attempts on focus and the user can immediately paste the new token.
-            bridge.setPairingToken(null);
-          }
           dispatch({
             type: 'SET_EXTENSION_STATUS',
-            paired: false,
             connected: false,
-            hasPairingToken: Boolean(bridge.getPairingToken()),
           });
         }
       },
 
       async startCapture(mode) {
-        if (!bridge || !stateRef.current.extensionPaired) {
+        if (!bridge || !stateRef.current.extensionConnected) {
           dispatch({
             type: 'SET_ALERT',
-            message: 'Connect the browser extension before syncing.',
+            message: 'Extension service worker is unavailable. Open this organizer from Chrome extensions.',
           });
           return;
         }
@@ -1180,11 +1117,11 @@ export function WorkspaceProvider({
         await bridge.stopJob(jobId);
       },
 
-      async proposeRemoteRemovalWave(tweetIds, options) {
-        if (!bridge || !stateRef.current.extensionPaired) {
+      async startRemoteRemovalWave(tweetIds, options) {
+        if (!bridge || !stateRef.current.extensionConnected) {
           dispatch({
             type: 'SET_ALERT',
-            message: 'Extension not connected. You can still open each bookmark on X to unbookmark it manually.',
+            message: 'Extension service worker is unavailable. You can still open each bookmark on X to unbookmark it manually.',
           });
           return;
         }
@@ -1203,8 +1140,14 @@ export function WorkspaceProvider({
             };
           });
 
-        const res = await bridge.proposeRemoval(accId, items);
+        const res = await bridge.startRemoval(accId, items);
         if (!res.ok) {
+          if (res.code === 'ACCOUNT_MISMATCH' && res.detectedAccount) {
+            dispatch({
+              type: 'SET_ACCOUNT_MISMATCH_PROMPT',
+              prompt: { detectedAccount: res.detectedAccount, context: 'removal' },
+            });
+          }
           dispatch({ type: 'SET_ALERT', message: res.message });
           return;
         }
@@ -1219,8 +1162,8 @@ export function WorkspaceProvider({
           type: 'SET_REMOVAL_JOB',
           job: {
             requestId: res.requestId ?? null,
-            jobId: null,
-            status: 'awaiting_popup',
+            jobId: res.jobId ?? null,
+            status: 'running',
             completed: 0,
             total: items.length,
             outcomes: [],
@@ -1228,7 +1171,7 @@ export function WorkspaceProvider({
         });
         dispatch({
           type: 'SET_STATUS',
-          message: `Ready to remove ${items.length} ${items.length === 1 ? 'bookmark' : 'bookmarks'}. Open the extension popup to confirm.`,
+          message: `Removing ${items.length} ${items.length === 1 ? 'bookmark' : 'bookmarks'} from X…`,
         });
       },
 
@@ -1241,6 +1184,22 @@ export function WorkspaceProvider({
       },
     };
   }, [repository, bridge, filteredItems.length]);
+
+  // Execute pending sync requested by the extension popup (via ?sync=... or TRIGGER_SYNC event)
+  useEffect(() => {
+    const mode = pendingUrlSyncModeRef.current;
+    if (!mode || !state.hydrated || !state.extensionConnected) return;
+    if (state.startingCapture || state.captureJob?.status === 'running') return;
+    pendingUrlSyncModeRef.current = null;
+    void actions.startCapture(mode);
+  }, [
+    state.hydrated,
+    state.extensionConnected,
+    state.startingCapture,
+    state.captureJob?.status,
+    state.statusMessage,
+    actions,
+  ]);
 
   const value = useMemo(
     () => ({

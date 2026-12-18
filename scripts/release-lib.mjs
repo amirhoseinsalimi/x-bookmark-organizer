@@ -116,7 +116,7 @@ export function promoteUnreleasedChangelog(markdown, nextVersion, releaseDate, o
 }
 
 /**
- * Parse CLI arguments for `scripts/release.mjs`.
+ * Parse CLI arguments for unified extension `scripts/release.mjs`.
  * @param {string[]} argv
  */
 export function parseReleaseArgs(argv) {
@@ -145,17 +145,13 @@ export function parseReleaseArgs(argv) {
   }
 
   if (flags.help) {
-    return { help: true, target: null, bump: null, flags };
+    return { help: true, bump: null, flags };
   }
 
-  if (positional.length !== 2) {
-    throw new Error('Expected <target> <bump>. Example: pnpm release web patch');
+  if (positional.length !== 1) {
+    throw new Error('Expected <bump>. Example: pnpm release minor');
   }
 
-  const [target, bump] = positional;
-  if (target !== 'web' && target !== 'ext' && target !== 'both') {
-    throw new Error(`Invalid target "${target}". Expected "web", "ext", or "both".`);
-  }
-
-  return { help: false, target, bump, flags };
+  const [bump] = positional;
+  return { help: false, bump, flags };
 }

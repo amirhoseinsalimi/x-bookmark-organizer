@@ -20,11 +20,11 @@ export interface StagedRemovalViewProps {
 }
 
 export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
-  const { bookmarks, annotationsByTweetId, extensionPaired, removalJob, alertMessage } =
+  const { bookmarks, annotationsByTweetId, extensionConnected, removalJob, alertMessage } =
     useWorkspaceState();
   const {
     toggleStageForRemoval,
-    proposeRemoteRemovalWave,
+    startRemoteRemovalWave,
     stopActiveJob,
     markManuallyUnbookmarked,
     deleteUnavailableLocally,
@@ -68,7 +68,7 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
 
   const executeWave = async () => {
     setConfirmWaveOpen(false);
-    await proposeRemoteRemovalWave(
+    await startRemoteRemovalWave(
       wavePlan.wave.map((b) => b.tweetId),
       { deleteLocally: deleteLocallyAfterX },
     );
@@ -89,7 +89,8 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
           <p className="m-0 text-sm text-[var(--x-secondary)]">
             Staging only marks bookmarks here—nothing changes on X until you confirm. Removing a
             bookmark only removes it from your X Bookmarks and{' '}
-            <strong className="text-[var(--x-text)]">does not delete the post</strong>.
+            <strong className="text-[var(--x-text)]">does not delete the post</strong>. The
+            extension opens X automatically and returns here when done.
           </p>
 
           {alertMessage && (
@@ -131,7 +132,7 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
                   <Button
                     variant="danger"
                     size="md"
-                    disabled={!extensionPaired || removalJob.status === 'running'}
+                    disabled={!extensionConnected || removalJob.status === 'running'}
                     onClick={() => setConfirmWaveOpen(true)}
                   >
                     Remove from X ({waveCount})
@@ -144,10 +145,10 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
                 )}
               </div>
 
-              {!extensionPaired && waveCount > 0 && (
+              {!extensionConnected && waveCount > 0 && (
                 <p className="m-0 text-xs text-[var(--x-muted)]">
-                  Connect the browser extension to remove bookmarks automatically, or open each post
-                  on X below to unbookmark manually.
+                  Open this organizer inside the browser extension to remove bookmarks automatically,
+                  or open each post on X below to unbookmark manually.
                 </p>
               )}
 
@@ -176,16 +177,6 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
                 </div>
               )}
             </div>
-          )}
-
-          {removalJob.status === 'awaiting_popup' && (
-            <Alert tone="warning" title="Confirm in the extension popup">
-              Ready to remove {removalJob.total}{' '}
-              {removalJob.total === 1 ? 'bookmark' : 'bookmarks'}. Review and confirm in the
-              extension popup within 5 minutes (if it didn&apos;t open automatically, click the{' '}
-              <strong className="text-[var(--x-text)]">X Bookmark Organizer Bridge</strong> icon in
-              your toolbar).
-            </Alert>
           )}
 
           {removalJob.status === 'running' && (
@@ -298,11 +289,11 @@ export function StagedRemovalView({ opened, onClose }: StagedRemovalViewProps) {
         title={`Remove ${waveCount} ${waveUnit} from X?`}
         description={
           deleteLocallyAfterX
-            ? 'These bookmarks will be removed from your X Bookmarks and deleted from this app. The original posts on X will not be deleted. After clicking Continue, confirm the list in the extension popup.'
-            : 'These bookmarks will be removed from your X Bookmarks. The original posts on X will not be deleted. After clicking Continue, confirm the list in the extension popup.'
+            ? 'These bookmarks will be removed from your X Bookmarks and deleted from this app. The original posts on X will not be deleted. The extension will automatically open X to remove them one by one and return here when finished.'
+            : 'These bookmarks will be removed from your X Bookmarks. The original posts on X will not be deleted. The extension will automatically open X to remove them one by one and return here when finished.'
         }
         details={previewSummaries}
-        confirmLabel={`Continue (${waveCount})`}
+        confirmLabel={`Confirm & Remove (${waveCount})`}
         onConfirm={() => void executeWave()}
         onCancel={() => setConfirmWaveOpen(false)}
       >

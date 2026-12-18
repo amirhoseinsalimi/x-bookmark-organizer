@@ -130,8 +130,8 @@ export function ImportExportPanel({ opened, onClose }: ImportExportPanelProps) {
         <div className="flex flex-col gap-4">
           {stale && (
             <Alert tone="warning" title="Backup reminder">
-              Clearing your browser&apos;s site data will erase saved bookmarks. Export a backup
-              occasionally (last backup:{' '}
+              Uninstalling this extension or clearing browser data will erase saved bookmarks.
+              Export a backup occasionally (last backup:{' '}
               {activeAccount?.lastExportedAt
                 ? new Date(activeAccount.lastExportedAt).toLocaleDateString()
                 : 'never'}
@@ -142,8 +142,9 @@ export function ImportExportPanel({ opened, onClose }: ImportExportPanelProps) {
           <div className="flex flex-col gap-2 rounded-2xl border border-[var(--x-border)] bg-[var(--x-surface)] p-4">
             <div className="text-sm font-bold text-[var(--x-text)]">Export backup</div>
             <p className="m-0 text-xs text-[var(--x-muted)]">
-              Downloads a JSON file with your bookmarks and tags. Keep this file private—it contains
-              your saved bookmarks.
+              Downloads a JSON file with your account profile, bookmarks, quoted posts, media
+              metadata, tags, and staged items. Keep this file private—it contains your saved
+              bookmarks.
             </p>
             <div className="pt-1">
               <Button

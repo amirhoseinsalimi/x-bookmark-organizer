@@ -1,12 +1,34 @@
 # Changelog
 
-**X Bookmark Organizer** versions its two components independently using [Semantic Versioning](https://semver.org/):
+All notable changes to **X Bookmark Organizer** are documented in this file.
 
-| Component | Package | Tag Prefix | Changelog |
-| --- | --- | --- | --- |
-| **Web App** | `@xbm/web` | `web-vX.Y.Z` | [apps/web/CHANGELOG.md](apps/web/CHANGELOG.md) |
-| **Browser Extension** | `@xbm/extension` | `ext-vX.Y.Z` | [apps/extension/CHANGELOG.md](apps/extension/CHANGELOG.md) |
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Keeping the versions independent means web UI updates don't require rebuilding or reloading the browser extension, and extension fixes for X web changes can ship without touching the web app.
+## [Unreleased]
 
-For release instructions, see [docs/TECHNICAL.md](docs/TECHNICAL.md#8-release--versioning).
+## [2.0.0] - 2026-12-17
+
+### Added
+- Consolidated the full React organizer app (`app.html`) and browser sync/removal engine into a single self-contained Manifest V3 Chrome extension—no Docker, Node server, localhost port, or manual pairing token required.
+- Automatic X tab opening during both syncing (`https://x.com/i/bookmarks`) and batch unbookmarking, with automatic tab cleanup and focus return when finished.
+- Quick navigation ergonomics: `Alt+Shift+B` keyboard shortcut and `xbm` Chrome omnibox keyword (supports `xbm <query>` to jump straight to search results) plus 1-click **Open Organizer** in the popup.
+- Inline media rendering (images, videos, carousel, lightbox, and Privacy Mode support) for quoted tweets right on the main feed.
+- **FAQ** modal tailored to X Bookmark Organizer with a link to the GitHub repository.
+- **Firefox 128+ support (Desktop & Android):** Deterministic `apps/extension/dist-firefox` MV3 bundle with `browser_specific_settings.gecko` / `gecko_android`, `background.scripts` event page, `browser.*` runtime compatibility, and on-demand `https://x.com/*` host-permission prompts.
+- **Mobile & tablet responsive enhancements:** Slide-over navigation drawer on small screens, compact tablet rail, mobile-friendly filter inputs/modals, and scroll-pinned **Search & Filters** overlay (plus active-filter summary strip & quick-search button) accessible at any scroll position on both mobile and desktop.
+
+### Changed
+- Simplified remote unbookmarking confirmation to an in-app confirmation dialog while retaining strict pre-click DOM verification and zero-retry protective halts.
+- Removed `Dockerfile`, `compose.yaml`, local HTTP server (`127.0.0.1:6101`), `externally_connectable`, and pairing token copy/paste flow.
+- Removed the redundant sidebar **Sync** nav link in favor of the primary **Sync Bookmarks** CTA button.
+- Renamed ambiguous date filter labels from **Tweet** / **Captured** to **Posted** / **First synced** (and bookmark card dates to **Synced**).
+- Updated status tabs to match X's official full-width monochrome indicator bar (white in dark mode, dark ink in light mode).
+
+### Fixed
+- Preserved user profile avatars (`AccountWorkspace.avatarUrl`), bookmark author avatars, quoted tweets (including avatars and inline media), and tags/annotations across JSON backup export and both Merge and Replace imports.
+- Prevented exact duplicate Page 1 bookmark deliveries (SSR/Relay snapshot + network revalidation) from falsely triggering an early stop at 20 bookmarks.
+- Brought the X Bookmarks tab into view during capture so Chromium does not throttle infinite-scroll pagination in background tabs.
+
+---
+
+> Historical pre-consolidation v1.x changelogs are archived in [apps/web/CHANGELOG.md](apps/web/CHANGELOG.md) and [apps/extension/CHANGELOG.md](apps/extension/CHANGELOG.md).

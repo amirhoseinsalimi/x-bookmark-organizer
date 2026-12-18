@@ -1,19 +1,25 @@
-import { MAX_PROPOSAL_PREVIEWS } from '@xbm/shared';
-import type { ExtensionSessionState } from '../background/session-store.ts';
+interface PopupStateResponse {
+  ok?: boolean;
+  activeJob?: 'capture' | 'removal' | null;
+  extensionVersion?: string | null;
+  xTab?: {
+    available: boolean;
+    onBookmarksPage: boolean;
+    account: { accountId: string; username: string; displayName: string } | null;
+  };
+}
+
+const extApi: typeof chrome =
+  (globalThis as unknown as { browser?: typeof chrome }).browser ?? chrome;
 
 const extVersionEl = document.getElementById('ext-version');
-const pairingTokenEl = document.getElementById('pairing-token');
-const btnCopyToken = document.getElementById('btn-copy-token') as HTMLButtonElement | null;
-const btnRotateToken = document.getElementById('btn-rotate-token') as HTMLButtonElement | null;
-const proposalSection = document.getElementById('proposal-section');
-const proposalSummaryEl = document.getElementById('proposal-summary');
-const proposalPreviewsEl = document.getElementById('proposal-previews');
-const btnRejectProposal = document.getElementById('btn-reject-proposal') as HTMLButtonElement | null;
-const btnConfirmProposal = document.getElementById('btn-confirm-proposal') as HTMLButtonElement | null;
+const jobPillEl = document.getElementById('job-pill');
+const xStatusLineEl = document.getElementById('x-status-line');
+const btnOpenOrganizer = document.getElementById('btn-open-organizer') as HTMLButtonElement | null;
+const btnQuickSync = document.getElementById('btn-quick-sync') as HTMLButtonElement | null;
+const btnRefetchAll = document.getElementById('btn-refetch-all') as HTMLButtonElement | null;
+const btnStopJob = document.getElementById('btn-stop-job') as HTMLButtonElement | null;
 const feedbackEl = document.getElementById('feedback-msg');
-const isStandaloneWindow = new URLSearchParams(window.location.search).get('confirm') === '1';
-
-let currentState: ExtensionSessionState | null = null;
 
 function setFeedback(message: string): void {
   if (feedbackEl) {
@@ -21,96 +27,113 @@ function setFeedback(message: string): void {
   }
 }
 
-function renderState(state: ExtensionSessionState): void {
-  currentState = state;
-  if (pairingTokenEl) pairingTokenEl.textContent = state.pairingToken;
+async function ensureXHostPermission(): Promise<boolean> {
+  if (!extApi.permissions?.contains || !extApi.permissions?.request) {
+    return true;
+  }
+  try {
+    const granted = await extApi.permissions.contains({ origins: ['https://x.com/*'] });
+    if (granted) return true;
+    return await extApi.permissions.request({ origins: ['https://x.com/*'] });
+  } catch {
+    return true;
+  }
+}
 
-  const proposal = state.pendingProposal;
-  if (proposalSection) {
-    proposalSection.hidden = !proposal;
+function renderStatus(res: PopupStateResponse): void {
+  const activeJob = res.activeJob ?? null;
+  const isBusy = activeJob !== null;
+
+  if (jobPillEl) {
+    if (activeJob === 'capture') {
+      jobPillEl.textContent = 'Syncing…';
+      jobPillEl.className = 'status-pill status-pill-active';
+    } else if (activeJob === 'removal') {
+      jobPillEl.textContent = 'Removing…';
+      jobPillEl.className = 'status-pill status-pill-active';
+    } else {
+      jobPillEl.textContent = 'Ready';
+      jobPillEl.className = 'status-pill';
+    }
   }
-  if (proposal && proposalSummaryEl && proposalPreviewsEl) {
-    const count = proposal.items.length;
-    proposalSummaryEl.textContent = `Remove ${count} ${count === 1 ? 'bookmark' : 'bookmarks'} from X?`;
-    while (proposalPreviewsEl.firstChild) {
-      proposalPreviewsEl.removeChild(proposalPreviewsEl.firstChild);
+
+  if (xStatusLineEl) {
+    if (activeJob === 'capture') {
+      xStatusLineEl.textContent = 'Syncing bookmarks from X. You can stop anytime without losing saved progress.';
+    } else if (activeJob === 'removal') {
+      xStatusLineEl.textContent = 'Removing staged bookmarks on X at a safe pace.';
+    } else if (res.xTab?.onBookmarksPage) {
+      const handle = res.xTab.account?.username ? ` (@${res.xTab.account.username})` : '';
+      xStatusLineEl.textContent = `X Bookmarks tab detected${handle}. Ready to sync.`;
+    } else if (res.xTab?.available) {
+      xStatusLineEl.textContent = 'X is open. Syncing will open your X Bookmarks tab automatically.';
+    } else {
+      xStatusLineEl.textContent = 'Syncing and removal open X automatically when needed.';
     }
-    for (const item of proposal.items.slice(0, MAX_PROPOSAL_PREVIEWS)) {
-      const li = document.createElement('li');
-      li.textContent = `@${item.username}: ${item.previewText || '(no text)'}`;
-      proposalPreviewsEl.appendChild(li);
-    }
-    if (proposal.items.length > MAX_PROPOSAL_PREVIEWS) {
-      const more = document.createElement('li');
-      more.textContent = `…and ${proposal.items.length - MAX_PROPOSAL_PREVIEWS} more.`;
-      proposalPreviewsEl.appendChild(more);
-    }
-    btnRejectProposal?.focus();
   }
+
+  if (btnQuickSync) btnQuickSync.hidden = isBusy;
+  if (btnRefetchAll) btnRefetchAll.hidden = isBusy;
+  if (btnStopJob) btnStopJob.hidden = !isBusy;
 }
 
 async function refresh(): Promise<void> {
-  const res = (await chrome.runtime.sendMessage({ type: 'POPUP_GET_STATE' })) as {
-    ok?: boolean;
-    state?: ExtensionSessionState;
-  };
-  if (res?.ok && res.state) {
-    renderState(res.state);
+  try {
+    const res = (await extApi.runtime.sendMessage({ type: 'POPUP_GET_STATE' })) as
+      | PopupStateResponse
+      | undefined;
+    if (res?.ok) {
+      renderStatus(res);
+    }
+  } catch {
+    setFeedback('Could not reach background service worker.');
   }
 }
 
-btnCopyToken?.addEventListener('click', () => {
-  if (!currentState) return;
-  void navigator.clipboard.writeText(currentState.pairingToken).then(() => {
-    setFeedback('Pairing token copied.');
+btnOpenOrganizer?.addEventListener('click', () => {
+  void extApi.runtime.sendMessage({ type: 'POPUP_OPEN_ORGANIZER' }).then(() => {
+    window.close();
   });
 });
 
-btnRotateToken?.addEventListener('click', () => {
-  void chrome.runtime
-    .sendMessage({ type: 'POPUP_ROTATE_TOKEN' })
-    .then((res: { ok?: boolean; state?: ExtensionSessionState }) => {
-      if (res?.ok && res.state) {
-        renderState(res.state);
-        setFeedback('Token reset. Paste the new token in the app to reconnect.');
-      }
-    });
+async function triggerSync(mode: 'quick_sync' | 'refetch_all', label: string): Promise<void> {
+  const allowed = await ensureXHostPermission();
+  if (!allowed) {
+    setFeedback('Allow access to x.com when prompted to sync bookmarks.');
+    return;
+  }
+  const res = (await extApi.runtime.sendMessage({
+    type: 'POPUP_TRIGGER_SYNC',
+    mode,
+  })) as { ok?: boolean; code?: string } | undefined;
+  if (res?.ok) {
+    window.close();
+  } else {
+    setFeedback(
+      res?.code === 'JOB_IN_PROGRESS'
+        ? 'A sync or removal task is already running.'
+        : `Could not start ${label}.`,
+    );
+  }
+}
+
+btnQuickSync?.addEventListener('click', () => {
+  void triggerSync('quick_sync', 'Quick Sync');
 });
 
-btnRejectProposal?.addEventListener('click', () => {
-  const reqId = currentState?.pendingProposal?.requestId;
-  if (!reqId) return;
-  void chrome.runtime
-    .sendMessage({ type: 'POPUP_REJECT_PROPOSAL', requestId: reqId })
-    .then(() => {
-      setFeedback('Removal cancelled.');
-      void refresh();
-      if (isStandaloneWindow) {
-        setTimeout(() => window.close(), 350);
-      }
-    });
+btnRefetchAll?.addEventListener('click', () => {
+  void triggerSync('refetch_all', 'Refetch All');
 });
 
-btnConfirmProposal?.addEventListener('click', () => {
-  const reqId = currentState?.pendingProposal?.requestId;
-  if (!reqId) return;
-  void chrome.runtime
-    .sendMessage({ type: 'POPUP_CONFIRM_PROPOSAL', requestId: reqId })
-    .then((res: { ok?: boolean; code?: string }) => {
-      if (res?.ok) {
-        setFeedback('Confirmed. Removing bookmarks on X…');
-        if (isStandaloneWindow) {
-          setTimeout(() => window.close(), 450);
-        }
-      } else {
-        setFeedback(`Could not confirm removal (${res?.code ?? 'error'}).`);
-      }
-      void refresh();
-    });
+btnStopJob?.addEventListener('click', () => {
+  void extApi.runtime.sendMessage({ type: 'POPUP_STOP_JOB' }).then(() => {
+    setFeedback('Stopping active task…');
+    void refresh();
+  });
 });
 
 if (extVersionEl) {
-  const manifestVersion = chrome.runtime.getManifest?.().version;
+  const manifestVersion = extApi.runtime.getManifest?.().version;
   if (manifestVersion) {
     extVersionEl.textContent = `v${manifestVersion}`;
   }

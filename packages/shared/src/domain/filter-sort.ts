@@ -151,11 +151,19 @@ export function filterAndSortBookmarks(
       }
     }
 
-    if (criteria.hasImages && !bookmark.media.some((m) => m.type === 'image')) {
+    if (
+      criteria.hasImages &&
+      !bookmark.media.some((m) => m.type === 'image') &&
+      !(bookmark.quotedTweet?.media?.some((m) => m.type === 'image') ?? false)
+    ) {
       continue;
     }
 
-    if (criteria.hasVideos && !bookmark.media.some((m) => m.type === 'video')) {
+    if (
+      criteria.hasVideos &&
+      !bookmark.media.some((m) => m.type === 'video') &&
+      !(bookmark.quotedTweet?.media?.some((m) => m.type === 'video') ?? false)
+    ) {
       continue;
     }
 

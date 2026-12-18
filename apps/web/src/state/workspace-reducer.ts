@@ -32,7 +32,7 @@ export interface CaptureJobState {
 export interface RemovalJobState {
   requestId: string | null;
   jobId: string | null;
-  status: 'idle' | 'awaiting_popup' | 'running' | 'completed' | 'stopped' | 'halted';
+  status: 'idle' | 'running' | 'completed' | 'stopped' | 'halted';
   completed: number;
   total: number;
   outcomes: RemovalItemOutcome[];
@@ -57,10 +57,8 @@ export interface WorkspaceState {
   infiniteLoadedCount: number;
   selectedTweetIds: Set<string>;
   lastBatchUndo: BatchUndoSnapshot | null;
-  extensionPaired: boolean;
   extensionConnected: boolean;
   extensionVersion: string | null;
-  hasPairingToken: boolean;
   xTabAvailable: boolean;
   xTabOnBookmarks: boolean;
   xTabAccountId: string | null;
@@ -91,10 +89,8 @@ export function createInitialWorkspaceState(
     infiniteLoadedCount: 50,
     selectedTweetIds: new Set(),
     lastBatchUndo: null,
-    extensionPaired: false,
     extensionConnected: false,
     extensionVersion: null,
-    hasPairingToken: false,
     xTabAvailable: false,
     xTabOnBookmarks: false,
     xTabAccountId: null,
@@ -149,10 +145,8 @@ export type WorkspaceAction =
   | { type: 'CLEAR_UNDO' }
   | {
       type: 'SET_EXTENSION_STATUS';
-      paired: boolean;
       connected: boolean;
       extensionVersion?: string | null;
-      hasPairingToken?: boolean;
       xTabAvailable?: boolean;
       xTabOnBookmarks?: boolean;
       xTabAccountId?: string | null;
@@ -358,7 +352,6 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
     case 'SET_EXTENSION_STATUS':
       return {
         ...state,
-        extensionPaired: action.paired,
         extensionConnected: action.connected,
         extensionVersion:
           action.extensionVersion !== undefined
@@ -366,7 +359,6 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
             : action.connected
               ? state.extensionVersion
               : null,
-        hasPairingToken: action.hasPairingToken ?? state.hasPairingToken,
         xTabAvailable: action.xTabAvailable ?? state.xTabAvailable,
         xTabOnBookmarks: action.xTabOnBookmarks ?? state.xTabOnBookmarks,
         xTabAccountId: action.xTabAccountId !== undefined ? action.xTabAccountId : state.xTabAccountId,

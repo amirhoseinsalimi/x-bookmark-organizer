@@ -1,6 +1,6 @@
 # X Bookmark Organizer
 
-A local-first web app and browser extension to search, filter, tag, back up, organize, and **delete your X (formerly Twitter) bookmarks right from the app** — no paid API keys, no account sign-ups, and no third-party servers. Everything stays on your computer.
+A self-contained, local-first browser extension for **Chrome & Firefox** to search, filter, tag, back up, organize, and **delete your X (formerly Twitter) bookmarks right from the app** — no paid API keys, no Docker or local servers, no pairing tokens, and no third-party servers. Everything stays in your browser.
 
 ---
 
@@ -12,77 +12,95 @@ A local-first web app and browser extension to search, filter, tag, back up, org
 ### Fast Search & Multi-Tag Filtering
 ![X Bookmark Organizer search and filter dock](docs/images/search-and-filters.png)
 
-### Simple Browser Extension Bridge
-![X Bookmark Organizer Bridge extension popup](docs/images/extension-popup.png)
-
 ---
 
 ## Features
 
-- **Delete Bookmarks Directly from the App:** Tired of scrolling X to unbookmark posts one by one? Stage bookmarks in batches (up to 25 at a time), review them, and remove them directly from your X Bookmarks right inside the app—without ever deleting the original post.
-- **100% Local & Private:** Runs on your own machine (`http://127.0.0.1:6101`). Nothing is uploaded to external servers, and there is zero tracking or analytics.
-- **Instant Search & Filtering:** Search by keywords or `"exact phrases"`, filter by author name or `@username`, date range, images/videos/links, tags, or status, and sort the way you want — even with thousands of bookmarks.
-- **Custom Tags:** Create, rename, color-code, and delete your own tags, or tag multiple bookmarks at once with one-click Undo.
-- **JSON Backups:** Export your bookmarks and tags as a portable JSON file anytime, and merge or restore backups whenever you need.
-- **Privacy Mode & Themes:** Hide remote X images, videos, and profile pictures until you click to load them. Switch between Auto, Light, and Dark themes.
+- **Single Self-Contained Extension (Chrome & Firefox):** Install one extension—no Docker, no Node.js server, no localhost port, and no copy/pasting pairing tokens. Supports Chromium browsers (Chrome, Brave, Edge) and Firefox 128+ (Desktop & Android).
+- **Delete Bookmarks Directly from the App:** Stage bookmarks in batches (up to 25 at a time), review them in an in-app confirmation modal, and let the extension automatically open X and remove them from your X Bookmarks—without ever deleting the original post.
+- **One-Click Auto-Sync:** Click **Refetch All** or **Quick Sync** and the extension automatically opens your X Bookmarks tab, captures pages at a slow human-like pace, and returns to the organizer when finished.
+- **100% Local & Private:** All bookmarks and tags live strictly in your browser's IndexedDB. The organizer page enforces `connect-src 'none'`—nothing is uploaded to external servers, with zero tracking or analytics.
+- **Rich Feed & Quoted Media:** Instant keyword / `"exact phrase"` search, multi-facet filtering, inline photos & videos for both tweets and quoted tweets, Privacy Mode, and Auto / Light / Dark themes.
+- **Fast Navigation:** Open or focus the organizer anytime with **`Alt+Shift+B`**, by typing **`xbm`** in your browser's address bar (e.g., `xbm react` to search immediately), or via the compact toolbar popup.
+- **Mobile & Tablet Ready:** Slide-over mobile menu, scroll-pinned Search & Filters bar accessible from any scroll depth, and clean touch targets across phones, tablets, and desktops.
+- **Custom Tags & JSON Backups:** Color-coded custom tags, batch tagging with one-click Undo, and portable JSON export/import with a 14-day backup reminder.
 
 ---
 
 ## How to Install
 
 ### Prerequisites
-- A Chromium-based desktop browser (Google Chrome, Chromium, Brave, or Edge)
-- [Docker](https://docs.docker.com/get-docker/) (with Docker Compose)
+- A Chromium-based browser (Google Chrome, Chromium, Brave, Edge) **or** Mozilla Firefox 128+ (Desktop or Android)
+- [Node.js 22+](https://nodejs.org/) and [pnpm 10+](https://pnpm.io/) (to build from source)
 
-### 1. Clone, Build & Start the App
+### 1. Clone & Build the Extension
 
 ```bash
 git clone https://github.com/amirhoseinsalimi/x-bookmark-organizer.git
 cd x-bookmark-organizer
 
-# Build the browser extension into apps/extension/dist
-docker build --target extension-export --output type=local,dest=./apps/extension/dist .
-
-# Build and start the web app (runs in the background and restarts automatically)
-docker compose up -d --build
+pnpm install --frozen-lockfile
+pnpm build
 ```
 
-### 2. Load the Browser Extension
+This creates deterministic Manifest V3 extension bundles for both browsers:
 
+| Browser | Build Output | Manifest Format |
+| --- | --- | --- |
+| **Chrome / Chromium / Brave / Edge** | `apps/extension/dist` | MV3 Service Worker + pinned extension ID |
+| **Firefox 128+ (Desktop & Android)** | `apps/extension/dist-firefox` | MV3 Event Page (`background.scripts`) + `gecko` / `gecko_android` ID |
+
+### 2. Load the Extension
+
+#### Chrome / Chromium / Brave / Edge
 1. Open `chrome://extensions` in your browser.
 2. Turn on **Developer mode** (top-right switch).
-3. Click **Load unpacked** and choose the `apps/extension/dist` folder.
-4. Pin **X Bookmark Organizer Bridge** to your toolbar for easy access.
+3. Click **Load unpacked** and select the `apps/extension/dist` folder.
+4. Pin **X Bookmark Organizer** to your toolbar for quick access.
 
-### 3. Open the App
+#### Firefox (128+)
+1. Open `about:debugging#/runtime/this-firefox` in Firefox.
+2. Click **Load Temporary Add-on…** and select `apps/extension/dist-firefox/manifest.json` (or package `apps/extension/dist-firefox` as a `.xpi` for permanent installation).
+3. On your first sync or removal, click **Allow** when Firefox asks for permission to access `https://x.com/*` (or enable it under `about:addons` → **X Bookmark Organizer** → **Permissions**).
 
-Open **`http://127.0.0.1:6101`** in your browser *(make sure to use `127.0.0.1:6101`, not `localhost:6101`)*.
+### 3. Open the Organizer
 
-> Prefer to run without Docker using Node.js? See [Running Without Docker](docs/TECHNICAL.md#running-without-docker).
+- Click the **X Bookmark Organizer** icon in your toolbar and click **Open Organizer**
+- Or press **`Alt+Shift+B`** from any tab (customizable at `chrome://extensions/shortcuts` in Chrome, or `about:addons` → gear icon → **Manage Extension Shortcuts** in Firefox)
+- Or type **`xbm`** + Space in your browser's address bar (optionally followed by a search query)
+
+---
+
+## Migrating from the Older `127.0.0.1:6101` / Docker Version
+
+Moving from `http://127.0.0.1:6101` to the standalone browser extension (Chrome or Firefox) changes the browser storage origin, so existing IndexedDB data does not transfer automatically:
+
+1. In your previous `http://127.0.0.1:6101` instance, open **Backup & Restore** and click **Export JSON Backup**.
+2. Install/reload the consolidated extension and open **X Bookmark Organizer**.
+3. Open **Backup & Restore** and import that JSON file. All bookmarks, custom tags, and staged items are preserved.
 
 ---
 
 ## How It Works
 
-1. **Open your X Bookmarks:** Sign in to X in a browser tab and open **`https://x.com/i/bookmarks`** (on accounts with X's new History hub, this redirects automatically to `https://x.com/i/history` with the **Bookmarks** tab active).
-2. **Connect the extension:** Click the **X Bookmark Organizer Bridge** icon in your browser toolbar, copy the **Pairing Token**, then open **Sync & Extension** in the app and paste it to connect.
-3. **Sync your bookmarks:** Click **Refetch All** the first time to pull in your bookmarks, and use **Quick Sync** later to grab only new ones. You can press **Stop** at any time without losing what was already synced.
-4. **Organize & clean up:** Search (`/` or `Ctrl+K`), filter, add custom tags, and export JSON backups from **Backup & Restore**. When you want to clean up old bookmarks, click **Stage for removal**, review them under **Staged**, and confirm removal in the extension popup (or open each post on X to unbookmark it yourself).
+1. **Make sure you are signed in to X** in the same browser profile.
+2. **Sync your bookmarks:** Open **Sync** (or click **Quick Sync** / **Refetch All** in the toolbar popup). The extension automatically opens `https://x.com/i/bookmarks`, scrolls at a slow human-like pace, and returns you to the organizer when complete. You can press **Stop** anytime without losing synced progress.
+3. **Organize & clean up:** Search (`/` or `Ctrl+K`), filter, add custom tags, view inline tweet and quoted-tweet media, and export JSON backups from **Backup & Restore**. When you want to clean up old bookmarks, click **Stage for removal**, review them under **Staged**, and confirm removal in the app.
 
 ---
 
 ## Disclaimer
 
 - **Unofficial project:** X Bookmark Organizer is an independent, open-source project and is **not** affiliated with, endorsed by, or sponsored by X Corp. "X" is a trademark of X Corp.
-- **Use at your own discretion:** Because X does not offer a free personal bookmark API, syncing and unbookmarking work through your signed-in X web tab at a slow, human-like pace. Using unofficial browser tools may still go against X's Terms of Service or trigger rate limits or verification checks if overused.
-- **Built for safety:** This app never reads or exports your X passwords or login cookies, never tries to bypass verification checks, and stops automatically if X shows a rate limit, login prompt, or verification screen.
+- **Use at your own discretion:** Because X does not offer a free personal bookmark API, syncing and unbookmarking work through your signed-in X web session at a slow, human-like pace. Using unofficial browser tools may still go against X's Terms of Service or trigger rate limits or verification checks if overused.
+- **Built for safety:** This extension never reads or exports your X passwords or login cookies, never tries to bypass verification checks, and stops automatically with zero retries if X shows a rate limit, login prompt, or verification screen.
 
 ---
 
-## Technical Documentation & Changelogs
+## Technical Documentation & Changelog
 
-- **Technical Documentation** (architecture, security model, extension audit checklist, running without Docker, release workflow, troubleshooting, tests): **[docs/TECHNICAL.md](docs/TECHNICAL.md)**
-- **Changelogs:** **[Web App](apps/web/CHANGELOG.md)** · **[Browser Extension](apps/extension/CHANGELOG.md)** (see [CHANGELOG.md](CHANGELOG.md))
+- **Technical Documentation** (architecture, security model, pre-load extension audit checklist, release workflow, troubleshooting, tests): **[docs/TECHNICAL.md](docs/TECHNICAL.md)**
+- **Changelog:** **[CHANGELOG.md](CHANGELOG.md)**
 
 ---
 

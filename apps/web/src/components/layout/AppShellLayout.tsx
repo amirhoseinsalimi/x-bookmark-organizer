@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Bookmark,
+  CircleHelp,
   Download,
   Filter,
   Keyboard,
   Loader2,
+  Menu,
   RefreshCw,
+  Search,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   buildCanonicalTweetUrl,
@@ -23,6 +28,7 @@ import { BatchToolbar } from '../batch/BatchToolbar.tsx';
 import { BookmarkList } from '../bookmarks/BookmarkList.tsx';
 import { appendHashtagToSearchQuery, RichTweetText } from '../bookmarks/RichTweetText.tsx';
 import { ConfirmAlertDialog } from '../common/ConfirmAlertDialog.tsx';
+import { FaqModal } from '../common/FaqModal.tsx';
 import { KeyboardShortcutsModal } from '../common/KeyboardShortcutsModal.tsx';
 import { countActiveFilterDimensions, FilterDock } from '../filters/FilterDock.tsx';
 import { StagedRemovalView } from '../removal/StagedRemovalView.tsx';
@@ -85,6 +91,7 @@ export function AppShellLayout() {
     setPrivacyMode,
     deleteUnavailableLocally,
     setCriteria,
+    clearFilters,
     loadMoreInfinite,
     toggleSelect,
     toggleStageForRemoval,
@@ -95,6 +102,7 @@ export function AppShellLayout() {
   } = useWorkspaceActions();
 
   const appRootRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const summaryHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const pendingGChordRef = useRef(false);
@@ -104,9 +112,23 @@ export function AppShellLayout() {
   const [stagedModalOpen, setStagedModalOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [faqModalOpen, setFaqModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [cleanupDialogOpen, setCleanupDialogOpen] = useState(false);
-  const [filterDockCollapsed, setFilterDockCollapsed] = useState(false);
+  const [filterDockCollapsed, setFilterDockCollapsed] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    // Start collapsed on narrow mobile viewports (unless URL filters are active) so bookmarks are immediately visible above the fold
+    return (
+      window.matchMedia('(max-width: 767px)').matches &&
+      countActiveFilterDimensions(criteria) === 0
+    );
+  });
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [pinnedWhileScrolled, setPinnedWhileScrolled] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(96);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [focusedTweetId, setFocusedTweetId] = useState<string | null>(null);
 
   // Sync theme & live OS prefers-color-scheme changes (FR-APP-001, QA m-02)
@@ -131,6 +153,7 @@ export function AppShellLayout() {
     stagedModalOpen ||
     syncModalOpen ||
     backupModalOpen ||
+    faqModalOpen ||
     shortcutsModalOpen ||
     cleanupDialogOpen ||
     accountMismatchPrompt !== null;
@@ -164,6 +187,54 @@ export function AppShellLayout() {
   const isCapturing = captureJob?.status === 'running';
   const isSyncBusy = startingCapture || isCapturing;
 
+  // Track scroll depth so Filters & Search remain 1-click accessible while scrolled down (mobile + desktop)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      const y = window.scrollY;
+      setIsScrolled((prev) => {
+        if (y > 140) return true;
+        if (y < 40) return false;
+        return prev;
+      });
+      if (y < 40) {
+        setPinnedWhileScrolled(false);
+      }
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Measure sticky header height dynamically so the scroll-pinned FilterDock sits flush beneath it
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) {
+        setHeaderHeight((prev) => (prev === h ? prev : h));
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Lock background scroll & support Escape when mobile drawer is open
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [mobileNavOpen]);
+
   // Global X/Vim-style keyboard shortcuts (FR-BRW-002)
   useEffect(() => {
     const clearGChord = () => {
@@ -188,7 +259,17 @@ export function AppShellLayout() {
         event.preventDefault();
         clearGChord();
         setFilterDockCollapsed(false);
-        searchInputRef.current?.focus();
+        if (window.scrollY > 140) {
+          setPinnedWhileScrolled(true);
+        }
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+        return;
+      }
+
+      if (event.key === 'Escape' && pinnedWhileScrolled) {
+        event.preventDefault();
+        clearGChord();
+        setPinnedWhileScrolled(false);
         return;
       }
 
@@ -249,6 +330,9 @@ export function AppShellLayout() {
         } else if (lowerKey === 'e') {
           event.preventDefault();
           setBackupModalOpen(true);
+        } else if (lowerKey === 'q') {
+          event.preventDefault();
+          setFaqModalOpen(true);
         }
         return;
       }
@@ -279,13 +363,21 @@ export function AppShellLayout() {
       if (event.key === '/') {
         event.preventDefault();
         setFilterDockCollapsed(false);
-        searchInputRef.current?.focus();
+        if (window.scrollY > 140) {
+          setPinnedWhileScrolled(true);
+        }
+        requestAnimationFrame(() => searchInputRef.current?.focus());
         return;
       }
 
       if (lowerKey === 'f') {
         event.preventDefault();
-        setFilterDockCollapsed((v) => !v);
+        if (window.scrollY > 140) {
+          setFilterDockCollapsed(false);
+          setPinnedWhileScrolled((v) => !v);
+        } else {
+          setFilterDockCollapsed((v) => !v);
+        }
         return;
       }
 
@@ -390,6 +482,7 @@ export function AppShellLayout() {
   }, [
     anyModalOpen,
     shortcutsModalOpen,
+    pinnedWhileScrolled,
     focusedTweetId,
     visibleSlice,
     filteredItems.length,
@@ -429,6 +522,28 @@ export function AppShellLayout() {
     { value: 'Unavailable', label: 'Unavailable', count: unavailableCount },
   ];
 
+  const isPinnedFilters = isScrolled && pinnedWhileScrolled;
+  const isFiltersVisible = isScrolled ? pinnedWhileScrolled : !filterDockCollapsed;
+
+  const handleToggleFilters = () => {
+    setMobileNavOpen(false);
+    if (isScrolled) {
+      setFilterDockCollapsed(false);
+      setPinnedWhileScrolled((v) => !v);
+    } else {
+      setFilterDockCollapsed((v) => !v);
+    }
+  };
+
+  const handleQuickSearchFromHeader = () => {
+    setMobileNavOpen(false);
+    setFilterDockCollapsed(false);
+    if (isScrolled) {
+      setPinnedWhileScrolled(true);
+    }
+    requestAnimationFrame(() => searchInputRef.current?.focus());
+  };
+
   const handleHashtagClick = (hashtag: string) => {
     setFilterDockCollapsed(false);
     setCriteria({
@@ -441,7 +556,7 @@ export function AppShellLayout() {
       <div
         id="app-root"
         ref={appRootRef}
-        className="mx-auto grid min-h-screen max-w-[1096px] grid-cols-1 justify-center md:grid-cols-[248px_minmax(0,600px)] xl:grid-cols-[248px_600px_248px]"
+        className="mx-auto grid min-h-screen max-w-[1096px] grid-cols-1 justify-center md:grid-cols-[232px_minmax(0,600px)] lg:grid-cols-[248px_minmax(0,600px)] xl:grid-cols-[248px_600px_248px]"
       >
         {/* Persistent root ARIA live regions mounted at startup (NFR-A11Y-006) */}
         <div role="status" aria-live="polite" aria-atomic="true" className="xbm-sr-only">
@@ -451,19 +566,34 @@ export function AppShellLayout() {
           {alertMessage ?? ''}
         </div>
 
+        {/* Mobile navigation drawer backdrop (< md) */}
+        {mobileNavOpen && (
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            onClick={() => setMobileNavOpen(false)}
+            className="fixed inset-0 z-40 border-0 bg-[var(--x-overlay)] p-0 backdrop-blur-[2px] md:hidden"
+          />
+        )}
+
         {/* ================================================================
-            X-Faithful Left Navigation Rail
+            X-Faithful Left Navigation Rail (Slide-over drawer on mobile, sticky rail on tablet/desktop)
             ================================================================ */}
         <nav
           aria-label="Workspace navigation"
-          className="flex flex-col justify-between gap-4 border-b border-[var(--x-border)] px-3 py-3 md:sticky md:top-0 md:h-screen md:overflow-y-auto md:border-b-0 md:px-4 md:py-3"
+          className={cn(
+            'flex flex-col justify-between gap-4 bg-[var(--x-bg)] px-3 py-3 md:sticky md:top-0 md:flex md:h-screen md:overflow-y-auto md:border-b-0 md:px-3 lg:px-4 md:py-3',
+            mobileNavOpen
+              ? 'fixed inset-y-0 left-0 z-50 w-[288px] max-w-[85vw] overflow-y-auto border-r border-[var(--x-border-strong)] shadow-2xl md:static md:z-auto md:w-auto md:max-w-none md:border-r-0 md:shadow-none'
+              : 'max-md:hidden',
+          )}
         >
           <div className="flex flex-col gap-1">
             {/* Brand Header */}
             <div className="mb-1 flex items-center justify-between px-2 py-1">
               <div className="inline-flex items-center gap-2.5">
                 <img
-                  src="/favicon.svg"
+                  src="./favicon.svg"
                   width={28}
                   height={28}
                   alt=""
@@ -474,15 +604,26 @@ export function AppShellLayout() {
                   Bookmarks
                 </span>
               </div>
+              <button
+                type="button"
+                aria-label="Close menu"
+                onClick={() => setMobileNavOpen(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--x-text)] transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer md:hidden"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
 
             {/* Primary Nav Items */}
-            <div className="flex flex-row flex-wrap gap-1 md:flex-col">
+            <div className="flex flex-col gap-1">
               <button
                 type="button"
-                onClick={() => setCriteria({ statusFilter: 'all' })}
+                onClick={() => {
+                  setCriteria({ statusFilter: 'all' });
+                  setMobileNavOpen(false);
+                }}
                 className={cn(
-                  'inline-flex items-center gap-3.5 rounded-full px-3.5 py-2.5 text-[16px] transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer md:w-fit',
+                  'inline-flex items-center gap-3 rounded-full px-3 py-2.5 text-left text-[15px] whitespace-nowrap transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer lg:gap-3.5 lg:px-3.5 lg:text-[16px] md:w-fit',
                   criteria.statusFilter === 'all'
                     ? 'font-bold text-[var(--x-text)]'
                     : 'font-normal text-[var(--x-text)]/90',
@@ -498,8 +639,11 @@ export function AppShellLayout() {
               <button
                 type="button"
                 aria-label={`Staged (${stagedCount})`}
-                onClick={() => setStagedModalOpen(true)}
-                className="inline-flex items-center gap-3.5 rounded-full px-3.5 py-2.5 text-[16px] text-[var(--x-text)]/90 transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer md:w-fit"
+                onClick={() => {
+                  setStagedModalOpen(true);
+                  setMobileNavOpen(false);
+                }}
+                className="inline-flex items-center gap-3 rounded-full px-3 py-2.5 text-left text-[15px] whitespace-nowrap text-[var(--x-text)]/90 transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer lg:gap-3.5 lg:px-3.5 lg:text-[16px] md:w-fit"
               >
                 <Trash2 className="h-5 w-5 shrink-0" aria-hidden="true" />
                 <span>Staged</span>
@@ -519,8 +663,11 @@ export function AppShellLayout() {
               <button
                 type="button"
                 aria-label="Manage Tags"
-                onClick={() => setTagsModalOpen(true)}
-                className="inline-flex items-center gap-3.5 rounded-full px-3.5 py-2.5 text-[16px] text-[var(--x-text)]/90 transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer md:w-fit"
+                onClick={() => {
+                  setTagsModalOpen(true);
+                  setMobileNavOpen(false);
+                }}
+                className="inline-flex items-center gap-3 rounded-full px-3 py-2.5 text-left text-[15px] whitespace-nowrap text-[var(--x-text)]/90 transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer lg:gap-3.5 lg:px-3.5 lg:text-[16px] md:w-fit"
               >
                 <Tag className="h-5 w-5 shrink-0" aria-hidden="true" />
                 <span>Manage Tags</span>
@@ -536,41 +683,37 @@ export function AppShellLayout() {
 
               <button
                 type="button"
-                aria-label="Sync & Extension"
-                onClick={() => setSyncModalOpen(true)}
-                className="inline-flex items-center gap-3.5 rounded-full px-3.5 py-2.5 text-[16px] text-[var(--x-text)]/90 transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer md:w-fit"
-              >
-                <RefreshCw
-                  className={cn(
-                    'h-5 w-5 shrink-0',
-                    isSyncBusy && 'animate-spin text-[var(--x-accent-text)]',
-                  )}
-                  aria-hidden="true"
-                />
-                <span>Sync &amp; Extension</span>
-                {extensionConnected && (
-                  <span
-                    aria-hidden="true"
-                    title="Extension connected"
-                    className="h-2 w-2 rounded-full bg-[var(--x-success)]"
-                  />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setBackupModalOpen(true)}
-                className="inline-flex items-center gap-3.5 rounded-full px-3.5 py-2.5 text-[16px] text-[var(--x-text)]/90 transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer md:w-fit"
+                onClick={() => {
+                  setBackupModalOpen(true);
+                  setMobileNavOpen(false);
+                }}
+                className="inline-flex items-center gap-3 rounded-full px-3 py-2.5 text-left text-[15px] whitespace-nowrap text-[var(--x-text)]/90 transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer lg:gap-3.5 lg:px-3.5 lg:text-[16px] md:w-fit"
               >
                 <Download className="h-5 w-5 shrink-0" aria-hidden="true" />
                 <span>{backupStale ? 'Backup (Due)' : 'Backup & Restore'}</span>
               </button>
 
+              <button
+                type="button"
+                aria-label="FAQ"
+                onClick={() => {
+                  setFaqModalOpen(true);
+                  setMobileNavOpen(false);
+                }}
+                className="inline-flex items-center gap-3 rounded-full px-3 py-2.5 text-left text-[15px] whitespace-nowrap text-[var(--x-text)]/90 transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer lg:gap-3.5 lg:px-3.5 lg:text-[16px] md:w-fit"
+              >
+                <CircleHelp className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span>FAQ</span>
+              </button>
+
               {unavailableCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => setCleanupDialogOpen(true)}
-                  className="inline-flex items-center gap-3 rounded-full px-3.5 py-2 text-sm font-semibold text-[var(--x-danger)] transition-colors hover:bg-[var(--x-danger-soft)] cursor-pointer md:w-fit"
+                  onClick={() => {
+                    setCleanupDialogOpen(true);
+                    setMobileNavOpen(false);
+                  }}
+                  className="inline-flex items-center gap-2.5 rounded-full px-3 py-2 text-left text-sm whitespace-nowrap font-semibold text-[var(--x-danger)] transition-colors hover:bg-[var(--x-danger-soft)] cursor-pointer lg:gap-3 lg:px-3.5 md:w-fit"
                 >
                   <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Delete Unavailable ({unavailableCount})</span>
@@ -582,8 +725,11 @@ export function AppShellLayout() {
             <Button
               variant="cta"
               size="md"
-              onClick={() => setSyncModalOpen(true)}
-              className="mt-3 hidden h-11 w-full text-[15px] md:inline-flex"
+              onClick={() => {
+                setSyncModalOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="mt-2 inline-flex h-11 w-full text-[15px] md:mt-3"
             >
               <RefreshCw
                 className={cn('h-4 w-4', isSyncBusy && 'animate-spin')}
@@ -600,19 +746,13 @@ export function AppShellLayout() {
           {/* Bottom Utility Controls + Account Pill */}
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--x-border)] bg-[var(--x-surface)] p-3">
-              {/* Extension connection status */}
+              {/* Extension status */}
               <div className="flex items-center justify-between gap-1.5">
-                <span className="text-xs font-medium text-[var(--x-secondary)]">Extension</span>
+                <span className="text-xs font-medium text-[var(--x-secondary)]">Sync Engine</span>
                 {extensionConnected ? (
-                  <Badge tone="success">Connected</Badge>
+                  <Badge tone="success">Ready</Badge>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setSyncModalOpen(true)}
-                    className="inline-flex min-h-7 items-center gap-1 rounded-full border border-[var(--x-danger)]/45 bg-[var(--x-danger-soft)] px-2.5 text-[11px] font-bold text-[var(--x-danger)] transition-colors hover:bg-[var(--x-danger)] hover:text-white cursor-pointer"
-                  >
-                    Connect
-                  </button>
+                  <Badge tone="neutral">Offline</Badge>
                 )}
               </div>
 
@@ -716,13 +856,7 @@ export function AppShellLayout() {
             )}
 
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 text-[11px] font-medium text-[var(--x-muted)]">
-              <span>App v{APP_VERSION}</span>
-              {extensionConnected && extensionVersion && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>Extension v{extensionVersion}</span>
-                </>
-              )}
+              <span>v{extensionVersion ?? APP_VERSION}</span>
             </div>
           </div>
         </nav>
@@ -731,25 +865,65 @@ export function AppShellLayout() {
             Center X Timeline Column (Hairline Borders + Sticky Tabs + Dock)
             ================================================================ */}
         <div className="flex min-w-0 flex-col md:border-x md:border-[var(--x-border)]">
-          {/* Sticky X Frosted Header & Blue-Underlined Status Tabs */}
-          <header className="sticky top-0 z-20 border-b border-[var(--x-border)] bg-[var(--x-bg-sticky)] backdrop-blur-md">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-2.5 pb-1">
-              <div className="flex items-baseline gap-2.5">
-                <h1 className="m-0 text-lg font-extrabold tracking-tight text-[var(--x-text)]">
-                  X Bookmark Organizer
-                </h1>
-                {activeAccount?.username && (
-                  <span className="text-xs text-[var(--x-muted)]">@{activeAccount.username}</span>
-                )}
+          {/* Sticky X Frosted Header & Monochrome Underlined Status Tabs */}
+          <header
+            ref={headerRef}
+            className="sticky top-0 z-30 border-b border-[var(--x-border)] bg-[var(--x-bg-sticky)] backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1 sm:px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Open navigation menu"
+                  aria-expanded={mobileNavOpen}
+                  onClick={() => {
+                    setPinnedWhileScrolled(false);
+                    setMobileNavOpen((v) => !v);
+                  }}
+                  className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--x-text)] transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer md:hidden"
+                >
+                  <Menu className="h-5 w-5" aria-hidden="true" />
+                  {(stagedCount > 0 || isSyncBusy) && (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'absolute right-1.5 top-1.5 h-2 w-2 rounded-full',
+                        isSyncBusy ? 'bg-[var(--x-accent)]' : 'bg-[var(--x-danger)]',
+                      )}
+                    />
+                  )}
+                </button>
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <h1 className="m-0 truncate text-base font-extrabold tracking-tight text-[var(--x-text)] sm:text-lg">
+                    X Bookmark Organizer
+                  </h1>
+                  {activeAccount?.username && (
+                    <span className="hidden truncate text-xs text-[var(--x-muted)] sm:inline">
+                      @{activeAccount.username}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
+                {!isFiltersVisible && (
+                  <button
+                    type="button"
+                    aria-label="Quick search"
+                    title="Focus search (/)"
+                    onClick={handleQuickSearchFromHeader}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--x-border-strong)] bg-[var(--x-surface)] text-[var(--x-text)] transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer"
+                  >
+                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+
                 <button
                   type="button"
                   aria-label="Keyboard shortcuts"
                   title="Keyboard shortcuts (?)"
                   onClick={() => setShortcutsModalOpen(true)}
-                  className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--x-border-strong)] bg-[var(--x-surface)] px-2.5 text-xs font-semibold text-[var(--x-muted)] transition-colors hover:bg-[var(--x-surface-hover)] hover:text-[var(--x-text)] cursor-pointer"
+                  className="hidden h-8 items-center gap-1 rounded-full border border-[var(--x-border-strong)] bg-[var(--x-surface)] px-2.5 text-xs font-semibold text-[var(--x-muted)] transition-colors hover:bg-[var(--x-surface-hover)] hover:text-[var(--x-text)] cursor-pointer sm:inline-flex"
                 >
                   <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
                   <kbd className="font-mono text-[11px] font-bold">?</kbd>
@@ -757,11 +931,11 @@ export function AppShellLayout() {
 
                 <button
                   type="button"
-                  aria-expanded={!filterDockCollapsed}
-                  onClick={() => setFilterDockCollapsed((v) => !v)}
+                  aria-expanded={isFiltersVisible}
+                  onClick={handleToggleFilters}
                   className={cn(
-                    'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer',
-                    activeFilterCount > 0
+                    'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors cursor-pointer sm:px-3',
+                    activeFilterCount > 0 || isPinnedFilters
                       ? 'border-[var(--x-accent)]/60 bg-[var(--x-accent-soft)] text-[var(--x-accent-text)]'
                       : 'border-[var(--x-border-strong)] bg-[var(--x-surface)] text-[var(--x-text)] hover:bg-[var(--x-surface-hover)]',
                   )}
@@ -772,8 +946,8 @@ export function AppShellLayout() {
               </div>
             </div>
 
-            {/* X-style Underlined Status Tabs */}
-            <div role="tablist" aria-label="Bookmark status" className="flex items-stretch px-1">
+            {/* X-style Underlined Status Tabs (full-width monochrome white/dark indicator) */}
+            <div role="tablist" aria-label="Bookmark status" className="flex items-stretch">
               {statusTabs.map((tab) => {
                 const isSelected = criteria.statusFilter === tab.value;
                 return (
@@ -784,7 +958,7 @@ export function AppShellLayout() {
                     aria-selected={isSelected}
                     onClick={() => setCriteria({ statusFilter: tab.value })}
                     className={cn(
-                      'relative flex h-11 flex-1 items-center justify-center gap-1.5 text-sm transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer',
+                      'relative flex h-11 flex-1 items-center justify-center gap-1 px-1 text-xs whitespace-nowrap transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer sm:h-12 sm:gap-1.5 sm:text-sm',
                       isSelected
                         ? 'font-bold text-[var(--x-text)]'
                         : 'font-medium text-[var(--x-muted)] hover:text-[var(--x-text)]',
@@ -793,9 +967,9 @@ export function AppShellLayout() {
                     <span>{tab.label}</span>
                     <span
                       className={cn(
-                        'rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none',
+                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none sm:text-[11px]',
                         isSelected
-                          ? 'bg-[var(--x-accent-soft)] text-[var(--x-accent-text)]'
+                          ? 'bg-[var(--x-surface-elevated)] text-[var(--x-text)]'
                           : 'bg-[var(--x-surface-elevated)] text-[var(--x-muted)]',
                       )}
                     >
@@ -804,21 +978,67 @@ export function AppShellLayout() {
                     {isSelected && (
                       <span
                         aria-hidden="true"
-                        className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[var(--x-accent)]"
+                        className="absolute inset-x-0 bottom-0 h-[3px] bg-[#0f1419] dark:bg-white"
                       />
                     )}
                   </button>
                 );
               })}
             </div>
+
+            {/* Compact active-filter summary strip when scrolled down with filters tucked away */}
+            {isScrolled && !pinnedWhileScrolled && activeFilterCount > 0 && (
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--x-border)] bg-[var(--x-accent-soft)] px-3 py-1.5 text-xs sm:px-4">
+                <span className="font-semibold text-[var(--x-accent-text)]">
+                  {activeFilterCount} active {activeFilterCount === 1 ? 'filter' : 'filters'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterDockCollapsed(false);
+                      setPinnedWhileScrolled(true);
+                    }}
+                    className="font-bold text-[var(--x-text)] underline decoration-current/40 underline-offset-2 hover:decoration-current cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="font-bold text-[var(--x-accent-text)] hover:underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            )}
           </header>
 
-          {/* ClickUp-Inspired Expanded Top Filter Dock (Complementary Landmark) */}
-          <FilterDock
-            searchInputRef={searchInputRef}
-            collapsed={filterDockCollapsed}
-            onOpenManageTags={() => setTagsModalOpen(true)}
-          />
+          {/* ClickUp-Inspired Expanded Top Filter Dock — pins directly below sticky header when toggled while scrolled */}
+          <div
+            data-filter-pinned={isPinnedFilters ? 'true' : undefined}
+            className={cn(
+              isPinnedFilters &&
+                'sticky z-20 overflow-y-auto shadow-2xl',
+            )}
+            style={
+              isPinnedFilters
+                ? {
+                    top: `${headerHeight}px`,
+                    maxHeight: `calc(100dvh - ${headerHeight}px - 8px)`,
+                  }
+                : undefined
+            }
+          >
+            <FilterDock
+              searchInputRef={searchInputRef}
+              collapsed={filterDockCollapsed}
+              pinned={isPinnedFilters}
+              onClosePinned={() => setPinnedWhileScrolled(false)}
+              onOpenManageTags={() => setTagsModalOpen(true)}
+            />
+          </div>
 
           {/* Main Content Area */}
           <main className="flex min-w-0 flex-1 flex-col">
@@ -891,6 +1111,19 @@ export function AppShellLayout() {
 
         {/* Right balancing spacer on wide screens so the 600px X timeline stays dead-center */}
         <div aria-hidden="true" className="hidden xl:block" />
+
+        {/* Subtle Back-to-Top button when scrolled down */}
+        {isScrolled && (
+          <button
+            type="button"
+            aria-label="Scroll back to top"
+            title="Back to top"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="fixed bottom-5 right-5 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--x-border-strong)] bg-[var(--x-bg-sticky)] text-[var(--x-text)] shadow-lg backdrop-blur-md transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer"
+          >
+            <ArrowUp className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {/* Modals & alertdialogs rendered outside #app-root so background inert does not trap them */}
@@ -900,6 +1133,11 @@ export function AppShellLayout() {
       <ImportExportPanel
         opened={backupModalOpen}
         onClose={() => setBackupModalOpen(false)}
+      />
+      <FaqModal
+        opened={faqModalOpen}
+        onClose={() => setFaqModalOpen(false)}
+        version={extensionVersion}
       />
       <KeyboardShortcutsModal
         opened={shortcutsModalOpen}

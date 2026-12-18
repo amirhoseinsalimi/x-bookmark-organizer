@@ -45,38 +45,41 @@ function makeBookmark(id: string, overrides?: Partial<BookmarkRecord>): Bookmark
   };
 }
 
-function createFakeBridge(initialToken: string | null = null) {
-  let token: string | null = initialToken;
+function createFakeBridge(options?: { connected?: boolean }) {
+  const connected = options?.connected ?? true;
   const listeners = new Set<BridgeEventListener>();
 
   const bridge: XBridgeClient & { emit: (event: BridgeEvent) => void } = {
-    getPairingToken: () => token,
-    setPairingToken: (t) => {
-      token = t;
-    },
     sendRequest: vi.fn(async (): Promise<BridgeResponse> => ({ ok: true as const })),
     pingStatus: vi.fn(
-      async (): Promise<BridgeResponse> => ({
-        ok: true as const,
-        connected: true,
-        activeJob: null,
-        xTab: {
-          available: true,
-          onBookmarksPage: true,
-          account: { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
-        },
-      }),
+      async (): Promise<BridgeResponse> =>
+        connected
+          ? {
+              ok: true as const,
+              connected: true,
+              extensionVersion: '2.0.0',
+              activeJob: null,
+              xTab: {
+                available: true,
+                onBookmarksPage: true,
+                account: { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
+              },
+            }
+          : {
+              ok: false as const,
+              code: 'EXTENSION_UNAVAILABLE',
+              message: 'Unavailable',
+            },
     ),
     startCapture: vi.fn(async (): Promise<BridgeResponse> => ({ ok: true as const, jobId: 'job-1' })),
     stopJob: vi.fn(async (): Promise<BridgeResponse> => ({ ok: true as const })),
-    proposeRemoval: vi.fn(
+    startRemoval: vi.fn(
       async (): Promise<BridgeResponse> => ({
         ok: true as const,
+        jobId: 'rem-1',
         requestId: 'req-1',
-        expiresAt: Date.now() + 300_000,
       }),
     ),
-    cancelProposal: vi.fn(async (): Promise<BridgeResponse> => ({ ok: true as const })),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -248,7 +251,7 @@ describe('SPA Integration: Accessibility, XSS Safety, Search/Filters, Privacy, T
     expect(screen.queryByRole('button', { name: /Clear selection/ })).toBeNull();
   });
 
-  it('connects to the browser extension via pairing token and enables live sync controls', async () => {
+  it('connects automatically to the internal extension service worker without pairing tokens and enables live sync controls', async () => {
     const user = userEvent.setup();
     const repo = createIsolatedRepo();
     const bridge = createFakeBridge();
@@ -265,17 +268,132 @@ describe('SPA Integration: Accessibility, XSS Safety, Search/Filters, Privacy, T
     expect(screen.getByRole('button', { name: /Backup/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Delete Unavailable/ })).toBeInTheDocument();
 
-    // Connect extension via Sync modal
-    await user.click(screen.getByRole('button', { name: 'Sync & Extension' }));
-    expect(screen.getByRole('button', { name: 'Refetch All' })).toBeDisabled();
-
-    const tokenInput = await screen.findByLabelText('Pairing token');
-    await user.type(tokenInput, 'a'.repeat(64));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Connect' }));
-
-    await waitFor(() => expect(screen.getByText('Extension Connected')).toBeInTheDocument());
+    // Open Sync modal via CTA button -> already connected, zero pairing token UI
+    await user.click(screen.getByRole('button', { name: 'Sync Bookmarks' }));
+    await waitFor(() => expect(screen.getByText('Extension Ready')).toBeInTheDocument());
+    expect(screen.queryByLabelText('Pairing token')).toBeNull();
     expect(screen.getByRole('button', { name: 'Refetch All' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Quick Sync (new only)' })).toBeEnabled();
+  });
+
+  it('displays quoted tweet media inline on the main screen and respects Privacy Mode', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    await repo.commitCapturePage(
+      { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
+      [
+        makeBookmark('1900050', {
+          text: 'Check out this quoted chart!',
+          quotedTweet: {
+            tweetId: '1800050',
+            authorDisplayName: 'Quoted Author',
+            authorUsername: 'quoted_author',
+            text: 'Original chart thread',
+            tweetCreatedAt: '2026-06-05T10:00:00.000Z',
+            hasMedia: true,
+            media: [
+              {
+                type: 'image',
+                url: 'https://pbs.twimg.com/media/quoted-chart.jpg',
+                altText: 'Quoted benchmark chart',
+              },
+            ],
+            availabilityStatus: 'Active',
+          },
+        }),
+      ],
+      '2026-08-01T00:00:00.000Z',
+    );
+
+    const { container } = renderApp(repo);
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Quoted benchmark chart' })).toBeInTheDocument(),
+    );
+    const quotedImg = screen.getByRole('img', { name: 'Quoted benchmark chart' });
+    expect(quotedImg).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(quotedImg).toHaveAttribute('src', 'https://pbs.twimg.com/media/quoted-chart.jpg');
+
+    // WCAG 2.2 AA check with inline quoted media
+    expect(await runWcagAudit(container)).toEqual([]);
+
+    // Privacy Mode hides quoted media too until clicked to load
+    await user.click(screen.getByRole('switch', { name: 'Privacy Mode' }));
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Quoted benchmark chart' })).toBeNull());
+    await user.click(
+      screen.getByRole('button', { name: 'Load quoted media for bookmark by @alice_dev (1900050)' }),
+    );
+    expect(screen.getByRole('img', { name: 'Quoted benchmark chart' })).toBeInTheDocument();
+  });
+
+  it('opens the FAQ modal with project-specific answers and a GitHub repository link', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    renderApp(repo);
+    await waitFor(() => expect(screen.getByText('No bookmarks yet')).toBeInTheDocument());
+
+    // GitHub link is hidden from the main screen
+    expect(screen.queryByRole('link', { name: /GitHub/i })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'FAQ' }));
+    const faqDialog = await screen.findByRole('dialog', { name: 'Frequently Asked Questions' });
+    expect(
+      within(faqDialog).getByText(/IndexedDB inside this browser extension/i),
+    ).toBeInTheDocument();
+
+    const ghLink = within(faqDialog).getByRole('link', { name: /View source on GitHub/i });
+    expect(ghLink).toHaveAttribute(
+      'href',
+      'https://github.com/amirhoseinsalimi/x-bookmark-organizer',
+    );
+    expect(ghLink).toHaveAttribute('target', '_blank');
+    expect(ghLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    expect(await runWcagAudit(faqDialog)).toEqual([]);
+  });
+
+  it('pins the Search & Filters dock directly below the sticky header when scrolled down and toggles mobile drawer cleanly', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    await repo.commitCapturePage(
+      { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
+      [makeBookmark('1900001', { text: 'Scrollable test bookmark' })],
+      '2026-08-01T00:00:00.000Z',
+    );
+
+    const { container } = renderApp(repo);
+    await waitFor(() => expect(screen.getByText(/Showing 1–1 of 1 bookmarks/)).toBeInTheDocument());
+
+    // Simulate scrolling down past the inline FilterDock
+    Object.defineProperty(window, 'scrollY', { value: 420, configurable: true, writable: true });
+    window.dispatchEvent(new Event('scroll'));
+
+    // Quick search & scroll-to-top buttons appear when scrolled down
+    const quickSearchBtn = await screen.findByRole('button', { name: 'Quick search' });
+    expect(screen.getByRole('button', { name: 'Scroll back to top' })).toBeInTheDocument();
+
+    // Clicking Quick search pins FilterDock immediately below the sticky header
+    await user.click(quickSearchBtn);
+    await waitFor(() =>
+      expect(container.querySelector('[data-filter-pinned="true"]')).not.toBeNull(),
+    );
+
+    // Done button unpins it cleanly
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-filter-pinned="true"]')).toBeNull(),
+    );
+
+    // Mobile drawer menu toggle works cleanly
+    const menuBtn = screen.getByRole('button', { name: 'Open navigation menu' });
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(menuBtn);
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: 'Close menu' }));
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Reset scrollY for subsequent tests
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true, writable: true });
+    window.dispatchEvent(new Event('scroll'));
   });
 
   it('paginates large sets and keeps mounted cards bounded in All mode (FR-BRW-001, FR-BRW-002, NFR-PERF-004)', async () => {
@@ -309,10 +427,10 @@ describe('SPA Integration: Accessibility, XSS Safety, Search/Filters, Privacy, T
     expect(screen.queryAllByRole('article').length).toBeLessThanOrEqual(50);
   });
 
-  it('proposes a 3-tweet remote removal wave and deletes 3 unavailable local records cleanly', async () => {
+  it('starts a 3-tweet remote removal wave directly after in-app confirmation and deletes 3 unavailable local records cleanly', async () => {
     const user = userEvent.setup();
     const repo = createIsolatedRepo();
-    const bridge = createFakeBridge('a'.repeat(64));
+    const bridge = createFakeBridge();
     await repo.commitCapturePage(
       { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
       [
@@ -358,13 +476,13 @@ describe('SPA Integration: Accessibility, XSS Safety, Search/Filters, Privacy, T
       expect(screen.getByRole('button', { name: 'Delete Unavailable (3)' })).toBeInTheDocument(),
     );
 
-    // 1. Open Staged modal -> Remove from X -> Confirm in AlertDialog -> sends all 3 items to bridge
+    // 1. Open Staged modal -> Remove from X -> Confirm in AlertDialog -> starts removal directly
     await user.click(screen.getByRole('button', { name: 'Staged (3)' }));
     await user.click(await screen.findByRole('button', { name: 'Remove from X (3)' }));
-    await user.click(await screen.findByRole('button', { name: 'Continue (3)' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm & Remove (3)' }));
 
-    await waitFor(() => expect(bridge.proposeRemoval).toHaveBeenCalledTimes(1));
-    expect(bridge.proposeRemoval).toHaveBeenCalledWith(
+    await waitFor(() => expect(bridge.startRemoval).toHaveBeenCalledTimes(1));
+    expect(bridge.startRemoval).toHaveBeenCalledWith(
       '101',
       expect.arrayContaining([
         expect.objectContaining({ tweetId: '1900011' }),
@@ -390,7 +508,7 @@ describe('SPA Integration: Accessibility, XSS Safety, Search/Filters, Privacy, T
   it('deletes only verified removed bookmarks locally when the local-delete checkbox is enabled during X removal', async () => {
     const user = userEvent.setup();
     const repo = createIsolatedRepo();
-    const bridge = createFakeBridge('a'.repeat(64));
+    const bridge = createFakeBridge();
     await repo.commitCapturePage(
       { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
       [
@@ -430,8 +548,8 @@ describe('SPA Integration: Accessibility, XSS Safety, Search/Filters, Privacy, T
     expect(deleteLocalCheckbox).toBeChecked();
 
     await user.click(screen.getByRole('button', { name: 'Remove from X (2)' }));
-    await user.click(await screen.findByRole('button', { name: 'Continue (2)' }));
-    await waitFor(() => expect(bridge.proposeRemoval).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole('button', { name: 'Confirm & Remove (2)' }));
+    await waitFor(() => expect(bridge.startRemoval).toHaveBeenCalledTimes(1));
 
     // Simulate wave progress: 1900101 succeeds on X, 1900102 fails
     bridge.emit({
