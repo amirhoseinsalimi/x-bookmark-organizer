@@ -184,6 +184,7 @@ export class ChromeExtensionBridgeClient implements XBridgeClient {
     mode: 'refetch_all' | 'quick_sync';
     expectedAccountId: string | null;
     knownTweetIds?: string[];
+    slowSync?: boolean;
   }): Promise<BridgeResponse> {
     const permDenied = await this.ensureXHostPermission();
     if (permDenied) return permDenied;
@@ -192,6 +193,7 @@ export class ChromeExtensionBridgeClient implements XBridgeClient {
       mode: options.mode,
       expectedAccountId: options.expectedAccountId,
       ...(options.knownTweetIds ? { knownTweetIds: options.knownTweetIds } : {}),
+      ...(options.slowSync !== undefined ? { slowSync: options.slowSync } : {}),
     });
   }
 

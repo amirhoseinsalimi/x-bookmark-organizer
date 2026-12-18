@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
+import { SLOW_SYNC_PAUSE_EVERY_PAGES, SLOW_SYNC_PAUSE_MS } from '@xbm/shared';
 import { useWorkspaceActions, useWorkspaceState } from '../../state/workspace-context.tsx';
 import { APP_VERSION } from '../../version.ts';
 import { RichTweetText } from '../bookmarks/RichTweetText.tsx';
@@ -7,6 +8,7 @@ import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { ModalDialog } from '../ui/Dialog.tsx';
+import { Switch } from '../ui/Switch.tsx';
 
 export interface SyncPanelProps {
   opened: boolean;
@@ -15,6 +17,7 @@ export interface SyncPanelProps {
 
 export function SyncPanel({ opened, onClose }: SyncPanelProps) {
   const {
+    preferences,
     extensionConnected,
     extensionVersion,
     xTabAvailable,
@@ -24,7 +27,8 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
     startingCapture,
     alertMessage,
   } = useWorkspaceState();
-  const { refreshExtensionStatus, startCapture, stopActiveJob, clearAlert } = useWorkspaceActions();
+  const { refreshExtensionStatus, startCapture, stopActiveJob, setSlowSync, clearAlert } =
+    useWorkspaceActions();
 
   useEffect(() => {
     if (opened) {
@@ -35,6 +39,7 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
   const isCapturing = captureJob?.status === 'running';
   const isBusy = startingCapture || isCapturing;
   const displayVersion = extensionVersion ?? APP_VERSION;
+  const slowSyncPauseSeconds = Math.round(SLOW_SYNC_PAUSE_MS / 1000);
 
   return (
     <ModalDialog opened={opened} onClose={onClose} title="Sync Bookmarks" size="lg">
@@ -81,6 +86,36 @@ export function SyncPanel({ opened, onClose }: SyncPanelProps) {
               : 'No X Bookmarks tab needed—the extension will open https://x.com/i/bookmarks automatically when you sync.'}
           </p>
         )}
+
+        <section
+          aria-labelledby="xbm-sync-speed-heading"
+          className="flex flex-col gap-2.5 rounded-2xl border border-[var(--x-border)] bg-[var(--x-surface)] p-4"
+        >
+          <h3
+            id="xbm-sync-speed-heading"
+            className="m-0 text-sm font-extrabold text-[var(--x-text)]"
+          >
+            Sync speed
+          </h3>
+          <div className="flex items-center justify-between gap-3">
+            <label
+              htmlFor="xbm-slow-sync-switch"
+              className="cursor-pointer text-xs font-bold text-[var(--x-text)]"
+            >
+              Slow sync
+            </label>
+            <Switch
+              id="xbm-slow-sync-switch"
+              checked={preferences.slowSync}
+              onCheckedChange={(checked) => void setSlowSync(checked)}
+            />
+          </div>
+          <p className="m-0 text-xs leading-relaxed text-[var(--x-secondary)]">
+            Pause scrolling for <strong>{slowSyncPauseSeconds} seconds</strong> every{' '}
+            <strong>{SLOW_SYNC_PAUSE_EVERY_PAGES} pages</strong> of bookmarks to spread out
+            requests. This applies from the next sync. Account restrictions are still possible.
+          </p>
+        </section>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button

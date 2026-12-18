@@ -310,6 +310,7 @@ export function createServiceWorkerRouter(deps: ServiceWorkerRouterDeps) {
           mode: req.mode,
           expectedAccountId: req.expectedAccountId,
           ...(req.knownTweetIds ? { knownTweetIds: req.knownTweetIds } : {}),
+          slowSync: req.slowSync ?? true,
           deferScrollStart,
         });
 

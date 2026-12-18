@@ -14,6 +14,7 @@ export interface XBridgeClient {
     mode: 'refetch_all' | 'quick_sync';
     expectedAccountId: string | null;
     knownTweetIds?: string[];
+    slowSync?: boolean;
   }): Promise<BridgeResponse>;
   stopJob(jobId: string): Promise<BridgeResponse>;
   startRemoval(accountId: string, items: RemovalProposalItem[]): Promise<BridgeResponse>;

@@ -22,7 +22,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     id: 'how-sync-works',
     question: 'How does syncing work without an X API key?',
     answer:
-      'When you click Refetch All or Quick Sync, the extension automatically opens your X Bookmarks page (x.com/i/bookmarks), scrolls through it at a slow, human-like pace (1.5–3 seconds per step), and passively reads the bookmark responses X already sends to your browser. It never reads your password or cookies. Use Refetch All for your first sync (or to detect bookmarks removed on X) and Quick Sync afterward to fetch only newly added bookmarks.',
+      'When you click Refetch All or Quick Sync, the extension automatically opens your X Bookmarks page (x.com/i/bookmarks), scrolls through it at a slow, human-like pace (1.5–3 seconds per step, plus an optional 5-second pause every 5 pages when Slow sync is enabled—on by default), and passively reads the bookmark responses X already sends to your browser. It never reads your password or cookies. Use Refetch All for your first sync (or to detect bookmarks removed on X) and Quick Sync afterward to fetch only newly added bookmarks.',
   },
   {
     id: 'scroll-ceiling',
@@ -46,7 +46,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     id: 'migration-localhost',
     question: 'How do I migrate my data from the older local Docker / 127.0.0.1:6101 app?',
     answer:
-      'Because moving from http://127.0.0.1:6101 to the standalone Chrome extension changes the browser storage origin, existing bookmarks do not transfer automatically. Open your previous 127.0.0.1:6101 instance, go to Backup & Restore → Export JSON Backup, then open Backup & Restore here and import that JSON file. All bookmarks, custom tags, and staged items are preserved.',
+      'Because moving from http://127.0.0.1:6101 to the standalone browser extension (Chrome, Microsoft Edge, or Firefox) changes the browser storage origin, existing bookmarks do not transfer automatically. Open your previous 127.0.0.1:6101 instance, go to Backup & Restore → Export JSON Backup, then open Backup & Restore here and import that JSON file. All bookmarks, custom tags, and staged items are preserved.',
   },
   {
     id: 'privacy-mode',

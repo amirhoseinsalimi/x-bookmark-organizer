@@ -586,4 +586,52 @@ describe('SPA Integration: Accessibility, XSS Safety, Search/Filters, Privacy, T
     expect(screen.getByText('Failed removal tweet')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Delete Unavailable/ })).toBeNull();
   });
+
+  it('enables Slow sync by default in Sync Bookmarks, persists toggling it, and passes slowSync to startCapture', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    const bridge = createFakeBridge();
+
+    renderApp(repo, bridge);
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'Sync Bookmarks' }).length).toBeGreaterThan(0),
+    );
+
+    await user.click(screen.getAllByRole('button', { name: 'Sync Bookmarks' })[0]!);
+    const slowSyncSwitch = await screen.findByRole('switch', { name: 'Slow sync' });
+    expect(slowSyncSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText(/Pause scrolling for/i)).toBeInTheDocument();
+
+    // Sync with default Slow sync enabled
+    await user.click(screen.getByRole('button', { name: 'Refetch All' }));
+    await waitFor(() =>
+      expect(bridge.startCapture).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'refetch_all', slowSync: true }),
+      ),
+    );
+
+    // Complete first capture
+    bridge.emit({
+      type: 'CAPTURE_STATE',
+      jobId: 'cap-1',
+      status: 'completed',
+      capturedCount: 0,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Refetch All' })).not.toBeDisabled(),
+    );
+
+    // Toggle Slow sync off and verify preference persists and passes slowSync: false
+    await user.click(slowSyncSwitch);
+    await waitFor(() => expect(slowSyncSwitch).toHaveAttribute('aria-checked', 'false'));
+    const hydrated = await repo.hydrateWorkspace();
+    expect(hydrated.preferences.slowSync).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Quick Sync (new only)' }));
+    await waitFor(() =>
+      expect(bridge.startCapture).toHaveBeenLastCalledWith(
+        expect.objectContaining({ mode: 'quick_sync', slowSync: false }),
+      ),
+    );
+  });
 });

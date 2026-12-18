@@ -72,6 +72,7 @@ export const BridgeRequestSchema = z.discriminatedUnion('type', [
       mode: z.enum(['refetch_all', 'quick_sync']),
       expectedAccountId: z.string().regex(ACCOUNT_ID_REGEX).nullable(),
       knownTweetIds: z.array(z.string().regex(TWEET_ID_REGEX)).max(1000).optional(),
+      slowSync: z.boolean().optional(),
     })
     .strict(),
   z

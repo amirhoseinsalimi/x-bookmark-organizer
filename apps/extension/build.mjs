@@ -5,6 +5,7 @@ import { build } from 'vite';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const chromeDistDir = resolve(rootDir, 'dist');
+const edgeDistDir = resolve(rootDir, 'dist-edge');
 const firefoxDistDir = resolve(rootDir, 'dist-firefox');
 const webDistDir = resolve(rootDir, '../web/dist');
 const sharedEntry = resolve(rootDir, '../../packages/shared/src/index.ts');
@@ -19,7 +20,8 @@ if (!existsSync(resolve(webDistDir, 'app.html'))) {
 }
 
 /**
- * Deterministic multi-entry MV3 build for Chromium (`dist/`) and Firefox 128+ (`dist-firefox/`):
+ * Deterministic multi-entry MV3 build for Chrome (`dist/`), Microsoft Edge (`dist-edge/`),
+ * and Firefox 128+ (`dist-firefox/`):
  * - Fixed output filenames (no random hashes, no timestamps).
  * - Content scripts build as self-contained IIFEs so MAIN/ISOLATED worlds never fail on relative ESM imports.
  * - Background worker/event page & popup build as self-contained ES modules.
@@ -39,6 +41,7 @@ const entries = [
 ];
 
 rmSync(chromeDistDir, { recursive: true, force: true });
+rmSync(edgeDistDir, { recursive: true, force: true });
 rmSync(firefoxDistDir, { recursive: true, force: true });
 mkdirSync(chromeDistDir, { recursive: true });
 
@@ -83,9 +86,20 @@ cpSync(
 );
 cpSync(resolve(rootDir, 'src/popup/popup.css'), resolve(chromeDistDir, 'popup/popup.css'));
 
+const chromeManifest = JSON.parse(readFileSync(resolve(rootDir, 'manifest.json'), 'utf8'));
+
+// Build Microsoft Edge MV3 bundle (store-ready & edge://extensions unpacked: omits "key")
+cpSync(chromeDistDir, edgeDistDir, { recursive: true });
+const edgeManifest = { ...chromeManifest };
+delete edgeManifest.key;
+writeFileSync(
+  resolve(edgeDistDir, 'manifest.json'),
+  `${JSON.stringify(edgeManifest, null, 2)}\n`,
+  'utf8',
+);
+
 // Build Firefox 128+ MV3 bundle (desktop + Android) sharing the exact same deterministic assets
 cpSync(chromeDistDir, firefoxDistDir, { recursive: true });
-const chromeManifest = JSON.parse(readFileSync(resolve(rootDir, 'manifest.json'), 'utf8'));
 const firefoxManifest = {
   ...chromeManifest,
   browser_specific_settings: {
@@ -110,5 +124,5 @@ writeFileSync(
 );
 
 console.log(
-  'Built consolidated deterministic MV3 bundles in apps/extension/dist (Chromium) and apps/extension/dist-firefox (Firefox 128+)',
+  'Built consolidated deterministic MV3 bundles in apps/extension/dist (Chrome), apps/extension/dist-edge (Microsoft Edge), and apps/extension/dist-firefox (Firefox 128+)',
 );

@@ -53,6 +53,7 @@ export function createDefaultPreferences(nowIso: string = new Date().toISOString
     schemaVersion: SCHEMA_VERSION,
     theme: 'system',
     privacyMode: false,
+    slowSync: true,
     browseMode: 'pagination',
     pageSize: 50,
     activeAccountId: null,

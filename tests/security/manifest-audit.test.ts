@@ -8,6 +8,8 @@ const REPO_ROOT = resolve(__dirname, '../..');
 const SOURCE_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/manifest.json');
 const BUILT_CHROME_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist/manifest.json');
 const BUILT_CHROME_APP_HTML_PATH = resolve(REPO_ROOT, `apps/extension/dist/${EXTENSION_APP_PATH}`);
+const BUILT_EDGE_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist-edge/manifest.json');
+const BUILT_EDGE_APP_HTML_PATH = resolve(REPO_ROOT, `apps/extension/dist-edge/${EXTENSION_APP_PATH}`);
 const BUILT_FIREFOX_MANIFEST_PATH = resolve(REPO_ROOT, 'apps/extension/dist-firefox/manifest.json');
 const BUILT_FIREFOX_APP_HTML_PATH = resolve(
   REPO_ROOT,
@@ -112,6 +114,14 @@ function assertChromiumManifest(manifest: ManifestShape): void {
   expect(manifest.background?.type).toBe('module');
 }
 
+function assertEdgeManifest(manifest: ManifestShape): void {
+  assertSharedLeastPrivilegeManifest(manifest);
+  expect(manifest.key).toBeUndefined();
+  expect(manifest.browser_specific_settings).toBeUndefined();
+  expect(manifest.background?.service_worker).toBe('background/service-worker.js');
+  expect(manifest.background?.type).toBe('module');
+}
+
 function assertFirefoxManifest(manifest: ManifestShape): void {
   assertSharedLeastPrivilegeManifest(manifest);
   expect(manifest.key).toBeUndefined();
@@ -123,7 +133,7 @@ function assertFirefoxManifest(manifest: ManifestShape): void {
   expect(manifest.browser_specific_settings?.gecko_android?.strict_min_version).toBe('128.0');
 }
 
-describe('MV3 Manifest & Consolidated Extension Security Audit (Chromium & Firefox)', () => {
+describe('MV3 Manifest & Consolidated Extension Security Audit (Chrome, Edge & Firefox)', () => {
   it('enforces least-privilege permissions, pinned ID, commands/omnibox, and strict CSP in source manifest.json', () => {
     const manifest = JSON.parse(readFileSync(SOURCE_MANIFEST_PATH, 'utf8')) as ManifestShape;
     assertChromiumManifest(manifest);
@@ -136,6 +146,15 @@ describe('MV3 Manifest & Consolidated Extension Security Audit (Chromium & Firef
     const manifest = JSON.parse(readFileSync(BUILT_CHROME_MANIFEST_PATH, 'utf8')) as ManifestShape;
     assertChromiumManifest(manifest);
     expect(existsSync(BUILT_CHROME_APP_HTML_PATH)).toBe(true);
+  });
+
+  it('generates a store-ready Microsoft Edge MV3 manifest and bundles app.html in dist-edge/ when built', () => {
+    if (!existsSync(BUILT_EDGE_MANIFEST_PATH)) {
+      return;
+    }
+    const manifest = JSON.parse(readFileSync(BUILT_EDGE_MANIFEST_PATH, 'utf8')) as ManifestShape;
+    assertEdgeManifest(manifest);
+    expect(existsSync(BUILT_EDGE_APP_HTML_PATH)).toBe(true);
   });
 
   it('generates a valid Firefox 128+ MV3 manifest (desktop + Android) and bundles app.html in dist-firefox/ when built', () => {
@@ -161,6 +180,12 @@ describe('MV3 Manifest & Consolidated Extension Security Audit (Chromium & Firef
       const builtManifest = JSON.parse(readFileSync(BUILT_CHROME_MANIFEST_PATH, 'utf8')) as ManifestShape;
       expect(builtManifest.version).toBe(extPkg.version);
     }
+    if (existsSync(BUILT_EDGE_MANIFEST_PATH)) {
+      const builtEdgeManifest = JSON.parse(
+        readFileSync(BUILT_EDGE_MANIFEST_PATH, 'utf8'),
+      ) as ManifestShape;
+      expect(builtEdgeManifest.version).toBe(extPkg.version);
+    }
     if (existsSync(BUILT_FIREFOX_MANIFEST_PATH)) {
       const builtFfManifest = JSON.parse(
         readFileSync(BUILT_FIREFOX_MANIFEST_PATH, 'utf8'),
@@ -177,6 +202,7 @@ describe('MV3 Manifest & Consolidated Extension Security Audit (Chromium & Firef
     expect(gitignore).toContain('*.key');
     expect(gitignore).toContain('*.pem');
     expect(gitignore).toContain('dist/');
+    expect(gitignore).toContain('dist-edge/');
     expect(gitignore).toContain('dist-firefox/');
   });
 });

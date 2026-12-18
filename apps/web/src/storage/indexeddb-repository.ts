@@ -142,7 +142,14 @@ export class IndexedDbBookmarkRepository implements BookmarkRepository {
         tx.objectStore('accounts').getAll(),
       ]);
 
-      const preferences: UserPreferencesRecord = storedPrefs ?? createDefaultPreferences();
+      const defaults = createDefaultPreferences();
+      const preferences: UserPreferencesRecord = storedPrefs
+        ? {
+            ...defaults,
+            ...storedPrefs,
+            slowSync: storedPrefs.slowSync ?? defaults.slowSync,
+          }
+        : defaults;
       const candidateAccountId =
         requestedAccountId !== undefined
           ? requestedAccountId
@@ -193,7 +200,15 @@ export class IndexedDbBookmarkRepository implements BookmarkRepository {
       const db = await this.getDb();
       const tx = db.transaction('preferences', 'readwrite');
       const store = tx.objectStore('preferences');
-      const existing = (await store.get('singleton')) ?? createDefaultPreferences();
+      const defaults = createDefaultPreferences();
+      const stored = await store.get('singleton');
+      const existing: UserPreferencesRecord = stored
+        ? {
+            ...defaults,
+            ...stored,
+            slowSync: stored.slowSync ?? defaults.slowSync,
+          }
+        : defaults;
       const updated: UserPreferencesRecord = {
         ...existing,
         ...patch,

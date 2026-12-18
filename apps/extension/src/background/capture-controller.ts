@@ -2,6 +2,8 @@ import {
   QUICK_SYNC_OVERLAP_THRESHOLD,
   SCROLL_DELAY_MAX_MS,
   SCROLL_DELAY_MIN_MS,
+  SLOW_SYNC_PAUSE_EVERY_PAGES,
+  SLOW_SYNC_PAUSE_MS,
   SUSPECTED_CEILING_MAX,
   SUSPECTED_CEILING_MIN,
   type AccountSummary,
@@ -56,6 +58,8 @@ export interface CaptureRunOptions {
   mode: 'refetch_all' | 'quick_sync';
   expectedAccountId: string | null;
   knownTweetIds?: readonly string[];
+  /** When true (default), pause scrolling for 5 s every 5 pages of bookmarks to spread out requests. */
+  slowSync?: boolean;
   /** When true, wait for caller to invoke resumeScrolling() after tab reload completes. */
   deferScrollStart?: boolean;
 }
@@ -83,6 +87,7 @@ export class CaptureController {
   private consecutiveScrollSendFailures = 0;
   private consecutiveBottomScrolls = 0;
   private receivedAnyPage = false;
+  private capturedPageCount = 0;
   private nextOrderIndex = 0;
   private stopped = false;
 
@@ -114,6 +119,7 @@ export class CaptureController {
     this.consecutiveScrollSendFailures = 0;
     this.consecutiveBottomScrolls = 0;
     this.receivedAnyPage = false;
+    this.capturedPageCount = 0;
     this.nextOrderIndex = 0;
     this.stopped = false;
 
@@ -285,7 +291,11 @@ export class CaptureController {
       return;
     }
 
-    this.scheduleNextScroll();
+    this.capturedPageCount += 1;
+    const shouldSlowSyncPause =
+      run.slowSync !== false &&
+      this.capturedPageCount % SLOW_SYNC_PAUSE_EVERY_PAGES === 0;
+    this.scheduleNextScroll(shouldSlowSyncPause ? SLOW_SYNC_PAUSE_MS : undefined);
   }
 
   private async finishCompleted(suspectedCeiling: boolean): Promise<void> {
@@ -319,11 +329,14 @@ export class CaptureController {
     }
   }
 
-  private scheduleNextScroll(): void {
+  private scheduleNextScroll(overrideDelayMs?: number): void {
     this.clearTimer();
     const run = this.active;
     if (!run || this.stopped) return;
-    const delay = computeJitteredDelay(SCROLL_DELAY_MIN_MS, SCROLL_DELAY_MAX_MS, this.deps.rng);
+    const delay =
+      overrideDelayMs !== undefined
+        ? overrideDelayMs
+        : computeJitteredDelay(SCROLL_DELAY_MIN_MS, SCROLL_DELAY_MAX_MS, this.deps.rng);
     const baseWatchdogMs = this.deps.noResponseTimeoutMs ?? 12_000;
     // Allow extra hydration time in throttled background tabs before any Page 1 response has arrived
     const watchdogMs =

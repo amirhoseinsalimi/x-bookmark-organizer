@@ -24,6 +24,8 @@ export const SUSPECTED_CEILING_MAX = 850 as const;
 
 export const SCROLL_DELAY_MIN_MS = 1500 as const;
 export const SCROLL_DELAY_MAX_MS = 3000 as const;
+export const SLOW_SYNC_PAUSE_EVERY_PAGES = 5 as const;
+export const SLOW_SYNC_PAUSE_MS = 5000 as const;
 export const UNBOOKMARK_DELAY_MIN_MS = 2000 as const;
 export const UNBOOKMARK_DELAY_MAX_MS = 4000 as const;
 

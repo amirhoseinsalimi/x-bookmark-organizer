@@ -1,6 +1,6 @@
 # X Bookmark Organizer
 
-A self-contained, local-first browser extension for **Chrome & Firefox** to search, filter, tag, back up, organize, and **delete your X (formerly Twitter) bookmarks right from the app** — no paid API keys, no Docker or local servers, no pairing tokens, and no third-party servers. Everything stays in your browser.
+A self-contained, local-first browser extension for **Chrome, Firefox, and Microsoft Edge** to search, filter, tag, back up, organize, and **delete your X (formerly Twitter) bookmarks right from the app** — no paid API keys, no Docker or local servers, no pairing tokens, and no third-party servers. Everything stays in your browser.
 
 ---
 
@@ -16,9 +16,9 @@ A self-contained, local-first browser extension for **Chrome & Firefox** to sear
 
 ## Features
 
-- **Single Self-Contained Extension (Chrome & Firefox):** Install one extension—no Docker, no Node.js server, no localhost port, and no copy/pasting pairing tokens. Supports Chromium browsers (Chrome, Brave, Edge) and Firefox 128+ (Desktop & Android).
+- **Single Self-Contained Extension (Chrome, Firefox & Edge):** Install one extension—no Docker, no Node.js server, no localhost port, and no copy/pasting pairing tokens. Includes dedicated Manifest V3 builds for Google Chrome (and Chromium/Brave), Microsoft Edge, and Mozilla Firefox 128+ (Desktop & Android).
 - **Delete Bookmarks Directly from the App:** Stage bookmarks in batches (up to 25 at a time), review them in an in-app confirmation modal, and let the extension automatically open X and remove them from your X Bookmarks—without ever deleting the original post.
-- **One-Click Auto-Sync:** Click **Refetch All** or **Quick Sync** and the extension automatically opens your X Bookmarks tab, captures pages at a slow human-like pace, and returns to the organizer when finished.
+- **One-Click Auto-Sync & Slow Sync:** Click **Refetch All** or **Quick Sync** and the extension automatically opens your X Bookmarks tab, captures pages at a slow human-like pace (with a toggleable **Slow sync** setting—enabled by default—that pauses 5 seconds every 5 pages), and returns to the organizer when finished.
 - **100% Local & Private:** All bookmarks and tags live strictly in your browser's IndexedDB. The organizer page enforces `connect-src 'none'`—nothing is uploaded to external servers, with zero tracking or analytics.
 - **Rich Feed & Quoted Media:** Instant keyword / `"exact phrase"` search, multi-facet filtering, inline photos & videos for both tweets and quoted tweets, Privacy Mode, and Auto / Light / Dark themes.
 - **Fast Navigation:** Open or focus the organizer anytime with **`Alt+Shift+B`**, by typing **`xbm`** in your browser's address bar (e.g., `xbm react` to search immediately), or via the compact toolbar popup.
@@ -30,7 +30,7 @@ A self-contained, local-first browser extension for **Chrome & Firefox** to sear
 ## How to Install
 
 ### Prerequisites
-- A Chromium-based browser (Google Chrome, Chromium, Brave, Edge) **or** Mozilla Firefox 128+ (Desktop or Android)
+- **Google Chrome** (or Chromium / Brave), **Microsoft Edge**, **or Mozilla Firefox 128+** (Desktop or Android)
 - [Node.js 22+](https://nodejs.org/) and [pnpm 10+](https://pnpm.io/) (to build from source)
 
 ### 1. Clone & Build the Extension
@@ -43,22 +43,29 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-This creates deterministic Manifest V3 extension bundles for both browsers:
+This creates deterministic Manifest V3 extension bundles for all three browsers:
 
 | Browser | Build Output | Manifest Format |
 | --- | --- | --- |
-| **Chrome / Chromium / Brave / Edge** | `apps/extension/dist` | MV3 Service Worker + pinned extension ID |
-| **Firefox 128+ (Desktop & Android)** | `apps/extension/dist-firefox` | MV3 Event Page (`background.scripts`) + `gecko` / `gecko_android` ID |
+| **Google Chrome** (Chromium / Brave) | `apps/extension/dist` | MV3 Service Worker + pinned unpacked extension ID |
+| **Microsoft Edge** | `apps/extension/dist-edge` | MV3 Service Worker (load unpacked or Edge Add-ons Store ready) |
+| **Mozilla Firefox 128+** (Desktop & Android) | `apps/extension/dist-firefox` | MV3 Event Page (`background.scripts`) + `gecko` / `gecko_android` ID |
 
 ### 2. Load the Extension
 
-#### Chrome / Chromium / Brave / Edge
-1. Open `chrome://extensions` in your browser.
+#### Google Chrome (and Chromium / Brave)
+1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (top-right switch).
 3. Click **Load unpacked** and select the `apps/extension/dist` folder.
 4. Pin **X Bookmark Organizer** to your toolbar for quick access.
 
-#### Firefox (128+)
+#### Microsoft Edge
+1. Open `edge://extensions` in Microsoft Edge.
+2. Turn on **Developer mode** (left sidebar or bottom-left toggle).
+3. Click **Load unpacked** and select the `apps/extension/dist-edge` folder (you can also zip `apps/extension/dist-edge` directly for Microsoft Edge Add-ons Store submission).
+4. Pin **X Bookmark Organizer** to your toolbar for quick access.
+
+#### Mozilla Firefox (128+)
 1. Open `about:debugging#/runtime/this-firefox` in Firefox.
 2. Click **Load Temporary Add-on…** and select `apps/extension/dist-firefox/manifest.json` (or package `apps/extension/dist-firefox` as a `.xpi` for permanent installation).
 3. On your first sync or removal, click **Allow** when Firefox asks for permission to access `https://x.com/*` (or enable it under `about:addons` → **X Bookmark Organizer** → **Permissions**).
@@ -66,14 +73,14 @@ This creates deterministic Manifest V3 extension bundles for both browsers:
 ### 3. Open the Organizer
 
 - Click the **X Bookmark Organizer** icon in your toolbar and click **Open Organizer**
-- Or press **`Alt+Shift+B`** from any tab (customizable at `chrome://extensions/shortcuts` in Chrome, or `about:addons` → gear icon → **Manage Extension Shortcuts** in Firefox)
+- Or press **`Alt+Shift+B`** from any tab (customizable at `chrome://extensions/shortcuts` in Chrome, `edge://extensions/shortcuts` in Microsoft Edge, or `about:addons` → gear icon → **Manage Extension Shortcuts** in Firefox)
 - Or type **`xbm`** + Space in your browser's address bar (optionally followed by a search query)
 
 ---
 
 ## Migrating from the Older `127.0.0.1:6101` / Docker Version
 
-Moving from `http://127.0.0.1:6101` to the standalone browser extension (Chrome or Firefox) changes the browser storage origin, so existing IndexedDB data does not transfer automatically:
+Moving from `http://127.0.0.1:6101` to the standalone browser extension (Chrome, Microsoft Edge, or Firefox) changes the browser storage origin, so existing IndexedDB data does not transfer automatically:
 
 1. In your previous `http://127.0.0.1:6101` instance, open **Backup & Restore** and click **Export JSON Backup**.
 2. Install/reload the consolidated extension and open **X Bookmark Organizer**.

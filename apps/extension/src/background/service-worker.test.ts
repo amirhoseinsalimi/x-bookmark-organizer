@@ -583,4 +583,90 @@ describe('MV3 Service Worker Security, Auto-Open X Tabs & Capture/Removal State 
     ).toBe(true);
     expect(activatedTabs).toEqual([10, 42]);
   });
+
+  it('pauses scrolling for 5 seconds every 5 pages when slowSync is enabled (default) and skips the pause when slowSync is false', async () => {
+    vi.useFakeTimers();
+    try {
+      const storage = createMemorySessionStorage();
+      const scrollSpy = vi.fn(async () => ({ ok: true, atBottom: false }));
+      const router = createServiceWorkerRouter({
+        storage,
+        extensionId: EXTENSION_ID,
+        extensionVersion: '2.0.0',
+        appUrlPrefix: APP_PREFIX,
+        popupUrlPrefix: POPUP_PREFIX,
+        rng: () => 0, // Deterministic 1500ms normal scroll delay
+        findXTab: async () => ({
+          tabId: 10,
+          available: true,
+          onBookmarksPage: true,
+          account: { accountId: '101', username: 'alice', displayName: 'Alice' },
+        }),
+        sendScrollStep: scrollSpy,
+        getTabUrl: async () => 'https://x.com/i/bookmarks',
+        executeItemUnbookmark: async () => ({ kind: 'Succeeded' }),
+      });
+
+      const relaySender = { id: EXTENSION_ID, tab: { id: 10, url: 'https://x.com/i/bookmarks' } };
+      const deliverPage = async (pageNum: number) => {
+        await router.handleInternalMessage(
+          {
+            type: 'CONTENT_CAPTURED_PAGE',
+            account: { accountId: '101', username: 'alice', displayName: 'Alice' },
+            bookmarks: [makeBookmark(String(pageNum * 100))],
+            bottomCursor: `CURSOR_${pageNum + 1}`,
+            driftDiagnostics: [],
+            httpStatus: 200,
+          },
+          relaySender,
+        );
+      };
+
+      // 1. Default (slowSync omitted -> true): pages 1..4 scroll after 1500ms; page 5 pauses 5000ms
+      await router.handleInternalMessage(
+        { type: 'START_CAPTURE', mode: 'refetch_all', expectedAccountId: '101' },
+        APP_SENDER,
+      );
+      for (let page = 1; page <= 4; page += 1) {
+        await deliverPage(page);
+        scrollSpy.mockClear();
+        await vi.advanceTimersByTimeAsync(1499);
+        expect(scrollSpy).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+      }
+
+      // Page 5 triggers 5-second pause
+      await deliverPage(5);
+      scrollSpy.mockClear();
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(scrollSpy).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+      // Stop cancels active capture cleanly
+      const activeId = router.captureController.getActiveJobId();
+      expect(activeId).not.toBeNull();
+      await router.handleInternalMessage({ type: 'STOP_JOB', jobId: activeId! }, APP_SENDER);
+
+      // 2. slowSync: false skips the 5-second pause on page 5 (uses normal 1500ms delay)
+      await router.handleInternalMessage(
+        { type: 'START_CAPTURE', mode: 'refetch_all', expectedAccountId: '101', slowSync: false },
+        APP_SENDER,
+      );
+      for (let page = 1; page <= 5; page += 1) {
+        await deliverPage(page + 10);
+      }
+      scrollSpy.mockClear();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+      const secondId = router.captureController.getActiveJobId();
+      if (secondId) {
+        await router.handleInternalMessage({ type: 'STOP_JOB', jobId: secondId }, APP_SENDER);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

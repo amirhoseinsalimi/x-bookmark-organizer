@@ -52,6 +52,7 @@ export interface WorkspaceActions {
   loadMoreInfinite(): void;
   setTheme(theme: ThemePreference): Promise<void>;
   setPrivacyMode(enabled: boolean): Promise<void>;
+  setSlowSync(enabled: boolean): Promise<void>;
   toggleSelect(tweetId: string): void;
   selectMany(tweetIds: string[]): void;
   clearSelection(announce?: boolean): void;
@@ -712,6 +713,21 @@ export function WorkspaceProvider({
         }
       },
 
+      async setSlowSync(enabled) {
+        try {
+          const prefs = await repository.savePreferences({ slowSync: enabled });
+          dispatch({ type: 'SET_PREFERENCES', preferences: prefs });
+          dispatch({
+            type: 'SET_STATUS',
+            message: enabled
+              ? 'Slow sync on. Scrolling will pause for 5 seconds every 5 pages from the next sync.'
+              : 'Slow sync off. Changes apply from the next sync.',
+          });
+        } catch (err: unknown) {
+          reportError(err, 'Failed to save Slow sync preference.');
+        }
+      },
+
       toggleSelect(tweetId) {
         dispatch({ type: 'TOGGLE_SELECT', tweetId });
       },
@@ -1056,7 +1072,7 @@ export function WorkspaceProvider({
         if (!bridge || !stateRef.current.extensionConnected) {
           dispatch({
             type: 'SET_ALERT',
-            message: 'Extension service worker is unavailable. Open this organizer from Chrome extensions.',
+            message: 'Extension service worker is unavailable. Open this organizer from your browser extension.',
           });
           return;
         }
@@ -1084,6 +1100,7 @@ export function WorkspaceProvider({
             mode,
             expectedAccountId: stateRef.current.preferences.activeAccountId,
             ...(knownIds ? { knownTweetIds: knownIds } : {}),
+            slowSync: stateRef.current.preferences.slowSync,
           });
           if (!res.ok) {
             if (res.code === 'ACCOUNT_MISMATCH' && res.detectedAccount) {

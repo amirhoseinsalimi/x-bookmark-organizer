@@ -122,6 +122,7 @@ export interface UserPreferencesRecord {
   schemaVersion: number;
   theme: ThemePreference;
   privacyMode: boolean;
+  slowSync: boolean;
   browseMode: BrowseMode;
   pageSize: PageSizeOption;
   activeAccountId: string | null;
