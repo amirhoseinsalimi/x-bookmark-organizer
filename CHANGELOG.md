@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-18
+
+### Added
+- **Slow sync toggle (enabled by default):** New **Sync speed** card in the **Sync Bookmarks** modal to pause scrolling for 5 seconds every 5 pages of bookmarks to spread out requests (persisted in IndexedDB; applies from the next sync).
+- **Microsoft Edge MV3 support:** Added a dedicated store-ready `apps/extension/dist-edge` build output, Edge manifest security audit tests, and Chrome / Microsoft Edge / Firefox installation and shortcut documentation in `README.md` and `docs/TECHNICAL.md`.
+
 ## [2.0.0] - 2026-12-17
 
 ### Added
