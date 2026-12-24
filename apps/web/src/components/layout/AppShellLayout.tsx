@@ -66,7 +66,9 @@ export function AppShellLayout() {
     accounts,
     activeAccountId,
     bookmarks,
+    annotationsByTweetId,
     filteredItems,
+    selectedTweetIds,
     tags,
     criteria,
     preferences,
@@ -95,6 +97,7 @@ export function AppShellLayout() {
     loadMoreInfinite,
     toggleSelect,
     toggleStageForRemoval,
+    batchSetStaged,
     undoLastBatch,
     startCapture,
     stopActiveJob,
@@ -436,7 +439,7 @@ export function AppShellLayout() {
       const focusedItem = visibleSlice.find((item) => item.bookmark.tweetId === focusedTweetId);
       if (!focusedItem) return;
 
-      if (lowerKey === 'x') {
+      if (lowerKey === 'm') {
         event.preventDefault();
         toggleSelect(focusedTweetId);
       } else if (lowerKey === 'd') {
@@ -462,7 +465,7 @@ export function AppShellLayout() {
           );
           loadMediaBtn?.click();
         }
-      } else if (lowerKey === 'v') {
+      } else if (lowerKey === 'x') {
         event.preventDefault();
         const url = buildCanonicalTweetUrl(
           focusedItem.bookmark.tweetId,
@@ -512,6 +515,36 @@ export function AppShellLayout() {
     () => bookmarks.filter((b) => b.availabilityStatus === 'Active').length,
     [bookmarks],
   );
+
+  const activeSelectedIds = useMemo(() => {
+    if (selectedTweetIds.size === 0) return [];
+    const activeIds = new Set(
+      filteredItems
+        .filter((i) => i.bookmark.availabilityStatus === 'Active')
+        .map((i) => i.bookmark.tweetId),
+    );
+    return [...selectedTweetIds].filter((id) => activeIds.has(id));
+  }, [filteredItems, selectedTweetIds]);
+
+  const fabRemovalCount = useMemo(() => {
+    const ids = new Set<string>();
+    for (const bm of bookmarks) {
+      if (annotationsByTweetId.get(bm.tweetId)?.stagedForRemoval) {
+        ids.add(bm.tweetId);
+      }
+    }
+    for (const id of activeSelectedIds) {
+      ids.add(id);
+    }
+    return ids.size;
+  }, [bookmarks, annotationsByTweetId, activeSelectedIds]);
+
+  const handleFabRemoveBookmarks = async () => {
+    if (activeSelectedIds.length > 0) {
+      await batchSetStaged(activeSelectedIds, true);
+    }
+    setStagedModalOpen(true);
+  };
 
   const activeFilterCount = countActiveFilterDimensions(criteria);
 
@@ -1041,7 +1074,7 @@ export function AppShellLayout() {
           </div>
 
           {/* Main Content Area */}
-          <main className="flex min-w-0 flex-1 flex-col">
+          <main className={cn('flex min-w-0 flex-1 flex-col', fabRemovalCount > 0 && 'pb-20')}>
             {isSyncBusy && (
               <div
                 aria-busy="true"
@@ -1112,17 +1145,32 @@ export function AppShellLayout() {
         {/* Right balancing spacer on wide screens so the 600px X timeline stays dead-center */}
         <div aria-hidden="true" className="hidden xl:block" />
 
-        {/* Subtle Back-to-Top button when scrolled down */}
-        {isScrolled && (
-          <button
-            type="button"
-            aria-label="Scroll back to top"
-            title="Back to top"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="fixed bottom-5 right-5 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--x-border-strong)] bg-[var(--x-bg-sticky)] text-[var(--x-text)] shadow-lg backdrop-blur-md transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer"
-          >
-            <ArrowUp className="h-4 w-4" aria-hidden="true" />
-          </button>
+        {/* Floating Action Dock: always-visible Remove Bookmarks FAB + Back-to-Top button */}
+        {(fabRemovalCount > 0 || isScrolled) && (
+          <div className="fixed bottom-5 right-4 z-30 flex items-center gap-2 sm:right-5">
+            {fabRemovalCount > 0 && (
+              <button
+                type="button"
+                aria-label={`Remove bookmarks (${fabRemovalCount})`}
+                onClick={() => void handleFabRemoveBookmarks()}
+                className="inline-flex h-11 items-center gap-2 rounded-full bg-[#c92a2a] px-4 text-sm font-bold text-white shadow-xl transition-all hover:bg-[#b52222] active:scale-[0.98] cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Remove bookmarks ({fabRemovalCount})</span>
+              </button>
+            )}
+            {isScrolled && (
+              <button
+                type="button"
+                aria-label="Scroll back to top"
+                title="Back to top"
+                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--x-border-strong)] bg-[var(--x-bg-sticky)] text-[var(--x-text)] shadow-lg backdrop-blur-md transition-colors hover:bg-[var(--x-surface-hover)] cursor-pointer"
+              >
+                <ArrowUp className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         )}
       </div>
 

@@ -14,6 +14,7 @@ import { Button } from '../ui/Button.tsx';
 import { Checkbox } from '../ui/Checkbox.tsx';
 import { cn } from '../ui/cn.ts';
 import { UserAvatar } from '../ui/UserAvatar.tsx';
+import { ArticleCard } from './ArticleCard.tsx';
 import { MediaGallerySlider } from './MediaGallerySlider.tsx';
 import { CollapsibleTweetText } from './RichTweetText.tsx';
 
@@ -40,6 +41,16 @@ function formatShortDate(iso: string | null): string {
     month: 'short',
     day: 'numeric',
   });
+}
+
+function isBareTcoUrl(text: string): boolean {
+  return /^https?:\/\/t\.co\/[A-Za-z0-9]+$/i.test(text.trim());
+}
+
+function isXArticleLinkUrl(url: string): boolean {
+  return /^https?:\/\/(?:x\.com|twitter\.com)\/(?:i\/article\/|[A-Za-z0-9_]{1,15}\/article\/)/i.test(
+    url,
+  );
 }
 
 export function BookmarkCard({
@@ -100,9 +111,19 @@ export function BookmarkCard({
   const safeLinks = bookmark.links
     .map((link) => {
       const safeHref = sanitizeExternalUrl(link.expandedUrl);
-      return safeHref ? { ...link, safeHref } : null;
+      if (!safeHref) return null;
+      if (bookmark.article && isXArticleLinkUrl(safeHref)) return null;
+      return { ...link, safeHref };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+  const showPrimaryText =
+    bookmark.text.trim().length > 0 && !(bookmark.article && isBareTcoUrl(bookmark.text));
+  const showQuotedText = Boolean(
+    bookmark.quotedTweet &&
+      bookmark.quotedTweet.text.trim().length > 0 &&
+      !(bookmark.quotedTweet.article && isBareTcoUrl(bookmark.quotedTweet.text)),
+  );
 
   return (
     <article
@@ -214,12 +235,25 @@ export function BookmarkCard({
           </div>
 
           {/* Auto-escaped untrusted tweet text with X-style automatic RTL/LTR BiDi alignment, safe clickable links & Show more collapse for long posts (NFR-SEC-001, NFR-SEC-002) */}
-          <CollapsibleTweetText
-            text={bookmark.text}
-            paragraphClassName="xbm-bidi m-0 w-full whitespace-pre-wrap text-[15px] leading-[1.48] text-[var(--x-text)] [overflow-wrap:anywhere]"
-            toggleContextLabel={`bookmark by ${safeIdentity}`}
-            {...(onHashtagClick ? { onHashtagClick } : {})}
-          />
+          {showPrimaryText && (
+            <CollapsibleTweetText
+              text={bookmark.text}
+              paragraphClassName="xbm-bidi m-0 w-full whitespace-pre-wrap text-[15px] leading-[1.48] text-[var(--x-text)] [overflow-wrap:anywhere]"
+              toggleContextLabel={`bookmark by ${safeIdentity}`}
+              {...(onHashtagClick ? { onHashtagClick } : {})}
+            />
+          )}
+
+          {/* Official X-style Article preview card */}
+          {bookmark.article && (
+            <ArticleCard
+              article={bookmark.article}
+              canonicalUrl={canonicalUrl}
+              safeIdentity={safeIdentity}
+              showMedia={showMedia}
+              onLoadMedia={() => setMediaLoadedOverride(true)}
+            />
+          )}
 
           {/* Remote X media slider & full-screen lightbox with Privacy Mode & no-referrer (FR-DSP-004, FR-DSP-005) */}
           {bookmark.media.length > 0 && (
@@ -310,15 +344,28 @@ export function BookmarkCard({
                     </>
                   )}
                 </div>
-                <CollapsibleTweetText
-                  text={bookmark.quotedTweet.text}
-                  paragraphClassName="xbm-bidi m-0 w-full whitespace-pre-wrap text-sm leading-relaxed text-[var(--x-text)] [overflow-wrap:anywhere]"
-                  toggleContextLabel={`quoted post in bookmark by ${safeIdentity}`}
-                  maxChars={240}
-                  maxLines={5}
-                  {...(onHashtagClick ? { onHashtagClick } : {})}
-                />
+                {showQuotedText && (
+                  <CollapsibleTweetText
+                    text={bookmark.quotedTweet.text}
+                    paragraphClassName="xbm-bidi m-0 w-full whitespace-pre-wrap text-sm leading-relaxed text-[var(--x-text)] [overflow-wrap:anywhere]"
+                    toggleContextLabel={`quoted post in bookmark by ${safeIdentity}`}
+                    maxChars={240}
+                    maxLines={5}
+                    {...(onHashtagClick ? { onHashtagClick } : {})}
+                  />
+                )}
               </div>
+
+              {bookmark.quotedTweet.article && (
+                <ArticleCard
+                  article={bookmark.quotedTweet.article}
+                  canonicalUrl={quotedCanonicalUrl}
+                  safeIdentity={safeIdentity}
+                  showMedia={showMedia}
+                  onLoadMedia={() => setMediaLoadedOverride(true)}
+                  embedded
+                />
+              )}
 
               {quotedMedia.length > 0 ? (
                 !showMedia ? (

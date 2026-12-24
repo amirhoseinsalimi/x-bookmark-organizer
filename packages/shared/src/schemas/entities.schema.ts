@@ -20,6 +20,7 @@ import { sanitizeAltText, sanitizeBoundedText, stripDeceptiveUnicode } from '../
 import { sanitizeExternalUrl, sanitizeXMediaUrl } from '../sanitization/urls.ts';
 import type {
   AccountWorkspace,
+  ArticlePreview,
   BackupEnvelope,
   BookmarkRecord,
   ExternalLink,
@@ -70,6 +71,17 @@ const ExternalLinkSchema = z
   })
   .strict();
 
+const ArticlePreviewSchema = z
+  .object({
+    articleId: z.string().regex(TWEET_ID_REGEX).optional(),
+    title: z.string().min(1).max(300),
+    previewText: z.string().max(1_000).optional(),
+    coverImageUrl: z.string().max(MAX_URL_LENGTH).optional(),
+    coverImageWidth: z.number().int().positive().max(20_000).optional(),
+    coverImageHeight: z.number().int().positive().max(20_000).optional(),
+  })
+  .strict();
+
 const QuotedTweetSchema = z
   .object({
     tweetId: z.string().regex(TWEET_ID_REGEX),
@@ -80,6 +92,7 @@ const QuotedTweetSchema = z
     tweetCreatedAt: z.string().nullable(),
     hasMedia: z.boolean(),
     media: z.array(MediaItemSchema).max(16).optional(),
+    article: ArticlePreviewSchema.optional(),
     availabilityStatus: AvailabilityStatusSchema,
   })
   .strict();
@@ -107,6 +120,7 @@ export const BookmarkRecordSchema = z
     bookmarkOrderIndex: z.number().int().min(0),
     media: z.array(MediaItemSchema).max(16),
     links: z.array(ExternalLinkSchema).max(32),
+    article: ArticlePreviewSchema.optional(),
     quotedTweet: QuotedTweetSchema.optional(),
     repostContext: RepostContextSchema.optional(),
     availabilityStatus: AvailabilityStatusSchema,
@@ -281,6 +295,31 @@ export function parseAndValidateBackupJson(
     return sanitized;
   };
 
+  const sanitizeArticlePreview = (
+    rawArticle: z.infer<typeof ArticlePreviewSchema> | undefined,
+  ): ArticlePreview | undefined => {
+    if (!rawArticle) return undefined;
+    const title = sanitizeBoundedText(rawArticle.title, 300).trim();
+    if (!title) return undefined;
+    const previewText = rawArticle.previewText
+      ? sanitizeBoundedText(rawArticle.previewText, 1_000).trim()
+      : '';
+    const safeCover = rawArticle.coverImageUrl
+      ? sanitizeXMediaUrl(rawArticle.coverImageUrl)
+      : null;
+    const article: ArticlePreview = { title };
+    if (rawArticle.articleId) article.articleId = rawArticle.articleId;
+    if (previewText) article.previewText = previewText;
+    if (safeCover) article.coverImageUrl = safeCover;
+    if (rawArticle.coverImageWidth !== undefined) {
+      article.coverImageWidth = rawArticle.coverImageWidth;
+    }
+    if (rawArticle.coverImageHeight !== undefined) {
+      article.coverImageHeight = rawArticle.coverImageHeight;
+    }
+    return article;
+  };
+
   const sanitizedBookmarks: BookmarkRecord[] = raw.bookmarks.map((bm) => {
     const media = sanitizeMediaList(bm.media);
 
@@ -295,6 +334,7 @@ export function parseAndValidateBackupJson(
     }
 
     const safeAuthorAvatar = bm.authorAvatarUrl ? sanitizeXMediaUrl(bm.authorAvatarUrl) : null;
+    const sanitizedArticle = sanitizeArticlePreview(bm.article);
     const record: BookmarkRecord = {
       accountId: sanitizedAccount.accountId,
       tweetId: bm.tweetId,
@@ -310,6 +350,7 @@ export function parseAndValidateBackupJson(
       bookmarkOrderIndex: bm.bookmarkOrderIndex,
       media,
       links,
+      ...(sanitizedArticle ? { article: sanitizedArticle } : {}),
       availabilityStatus: bm.availabilityStatus,
     };
 
@@ -318,6 +359,7 @@ export function parseAndValidateBackupJson(
         ? sanitizeXMediaUrl(bm.quotedTweet.authorAvatarUrl)
         : null;
       const qtMedia = bm.quotedTweet.media ? sanitizeMediaList(bm.quotedTweet.media) : [];
+      const qtArticle = sanitizeArticlePreview(bm.quotedTweet.article);
       const qt: QuotedTweet = {
         tweetId: bm.quotedTweet.tweetId,
         authorDisplayName: sanitizeBoundedText(bm.quotedTweet.authorDisplayName, 200).trim(),
@@ -327,6 +369,7 @@ export function parseAndValidateBackupJson(
         tweetCreatedAt: bm.quotedTweet.tweetCreatedAt,
         hasMedia: bm.quotedTweet.hasMedia || qtMedia.length > 0,
         ...(qtMedia.length > 0 ? { media: qtMedia } : {}),
+        ...(qtArticle ? { article: qtArticle } : {}),
         availabilityStatus: bm.quotedTweet.availabilityStatus,
       };
       record.quotedTweet = qt;

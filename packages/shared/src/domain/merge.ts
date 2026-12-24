@@ -21,6 +21,7 @@ export function mergeCapturedBookmark(
   }
 
   const mergedAvatar = incoming.authorAvatarUrl ?? existing.authorAvatarUrl;
+  const mergedArticle = incoming.article ?? existing.article;
   let mergedQuotedTweet = incoming.quotedTweet;
   if (
     incoming.quotedTweet &&
@@ -32,15 +33,18 @@ export function mergeCapturedBookmark(
       incoming.quotedTweet.media && incoming.quotedTweet.media.length > 0
         ? incoming.quotedTweet.media
         : existing.quotedTweet.media;
+    const qtArticle = incoming.quotedTweet.article ?? existing.quotedTweet.article;
     mergedQuotedTweet = {
       ...incoming.quotedTweet,
       ...(qtAvatar ? { authorAvatarUrl: qtAvatar } : {}),
       ...(qtMedia && qtMedia.length > 0 ? { media: qtMedia, hasMedia: true } : {}),
+      ...(qtArticle ? { article: qtArticle } : {}),
     };
   }
   return {
     ...incoming,
     ...(mergedAvatar ? { authorAvatarUrl: mergedAvatar } : {}),
+    ...(mergedArticle ? { article: mergedArticle } : {}),
     ...(mergedQuotedTweet ? { quotedTweet: mergedQuotedTweet } : {}),
     firstCapturedAt: existing.firstCapturedAt,
     bookmarkedAt: incoming.bookmarkedAt ?? existing.bookmarkedAt,
@@ -142,6 +146,7 @@ export function planJsonMergeImport(
           ? normalizedBm.firstCapturedAt
           : existing.firstCapturedAt;
       const mergedAvatar = fresher.authorAvatarUrl ?? fallback.authorAvatarUrl;
+      const mergedArticle = fresher.article ?? fallback.article;
       let mergedQuotedTweet = fresher.quotedTweet ?? fallback.quotedTweet;
       if (
         fresher.quotedTweet &&
@@ -154,15 +159,18 @@ export function planJsonMergeImport(
           fresher.quotedTweet.media && fresher.quotedTweet.media.length > 0
             ? fresher.quotedTweet.media
             : fallback.quotedTweet.media;
+        const qtArticle = fresher.quotedTweet.article ?? fallback.quotedTweet.article;
         mergedQuotedTweet = {
           ...fresher.quotedTweet,
           ...(qtAvatar ? { authorAvatarUrl: qtAvatar } : {}),
           ...(qtMedia && qtMedia.length > 0 ? { media: qtMedia, hasMedia: true } : {}),
+          ...(qtArticle ? { article: qtArticle } : {}),
         };
       }
       bookmarkByTweetId.set(normalizedBm.tweetId, {
         ...fresher,
         ...(mergedAvatar ? { authorAvatarUrl: mergedAvatar } : {}),
+        ...(mergedArticle ? { article: mergedArticle } : {}),
         ...(mergedQuotedTweet ? { quotedTweet: mergedQuotedTweet } : {}),
         accountId: targetAccountId,
         firstCapturedAt: earliestFirstCaptured,

@@ -29,11 +29,17 @@ A self-contained, local-first browser extension for **Chrome, Firefox, and Micro
 
 ## How to Install
 
-### Prerequisites
+### Install from Browser Store
+
+- **Mozilla Firefox (140+ Desktop & 142+ Android):** Install directly from **[Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/x-bookmark-organizer/)**.
+
+### Build & Load from Source
+
+#### Prerequisites
 - **Google Chrome** (or Chromium / Brave), **Microsoft Edge**, **or Mozilla Firefox 140+ Desktop / 142+ Android**
 - [Node.js 22+](https://nodejs.org/) and [pnpm 10+](https://pnpm.io/) (to build from source)
 
-### 1. Clone & Build the Extension
+#### 1. Clone & Build the Extension
 
 ```bash
 git clone https://github.com/amirhoseinsalimi/x-bookmark-organizer.git
@@ -51,26 +57,28 @@ This creates deterministic Manifest V3 extension bundles for all three browsers:
 | **Microsoft Edge** | `apps/extension/dist-edge` | MV3 Service Worker (load unpacked or Edge Add-ons Store ready) |
 | **Mozilla Firefox 140+ / Android 142+** | `apps/extension/dist-firefox` | MV3 Event Page (`background.scripts`) + `gecko` / `gecko_android` ID & AMO `data_collection_permissions` |
 
-### 2. Load the Extension
+#### 2. Load the Extension
 
-#### Google Chrome (and Chromium / Brave)
+##### Google Chrome (and Chromium / Brave)
 1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (top-right switch).
 3. Click **Load unpacked** and select the `apps/extension/dist` folder.
 4. Pin **X Bookmark Organizer** to your toolbar for quick access.
 
-#### Microsoft Edge
+##### Microsoft Edge
 1. Open `edge://extensions` in Microsoft Edge.
 2. Turn on **Developer mode** (left sidebar or bottom-left toggle).
 3. Click **Load unpacked** and select the `apps/extension/dist-edge` folder (or run `pnpm package:edge` to generate the Microsoft Edge Add-ons Store `.zip` package).
 4. Pin **X Bookmark Organizer** to your toolbar for quick access.
 
-#### Mozilla Firefox (140+ Desktop / 142+ Android)
-1. Open `about:debugging#/runtime/this-firefox` in Firefox.
-2. Click **Load Temporary Add-on…** and select `apps/extension/dist-firefox/manifest.json` (or run `pnpm package:firefox` to build AMO-ready extension and source archives).
-3. On your first sync or removal, click **Allow** when Firefox asks for permission to access `https://x.com/*` (or enable it under `about:addons` → **X Bookmark Organizer** → **Permissions**).
+##### Mozilla Firefox (140+ Desktop / 142+ Android)
+- **Recommended:** Install directly from **[Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/x-bookmark-organizer/)**.
+- **Or load from source:**
+  1. Open `about:debugging#/runtime/this-firefox` in Firefox.
+  2. Click **Load Temporary Add-on…** and select `apps/extension/dist-firefox/manifest.json` (or run `pnpm package:firefox` to build AMO-ready extension and source archives).
+  3. On your first sync or removal, click **Allow** when Firefox asks for permission to access `https://x.com/*` (or enable it under `about:addons` → **X Bookmark Organizer** → **Permissions**).
 
-### 3. Open the Organizer
+#### 3. Open the Organizer
 
 - Click the **X Bookmark Organizer** icon in your toolbar and click **Open Organizer**
 - Or press **`Alt+Shift+B`** from any tab (customizable at `chrome://extensions/shortcuts` in Chrome, `edge://extensions/shortcuts` in Microsoft Edge, or `about:addons` → gear icon → **Manage Extension Shortcuts** in Firefox)

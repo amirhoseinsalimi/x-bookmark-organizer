@@ -72,12 +72,25 @@ export function buildSearchBlob(bookmark: BookmarkRecord, tagNames: readonly str
     bookmark.authorUsername ? `@${bookmark.authorUsername}` : '',
   ];
 
+  if (bookmark.article) {
+    parts.push(bookmark.article.title);
+    if (bookmark.article.previewText) {
+      parts.push(bookmark.article.previewText);
+    }
+  }
+
   if (bookmark.quotedTweet) {
     parts.push(
       bookmark.quotedTweet.text,
       bookmark.quotedTweet.authorDisplayName,
       bookmark.quotedTweet.authorUsername,
     );
+    if (bookmark.quotedTweet.article) {
+      parts.push(bookmark.quotedTweet.article.title);
+      if (bookmark.quotedTweet.article.previewText) {
+        parts.push(bookmark.quotedTweet.article.previewText);
+      }
+    }
   }
 
   for (const link of bookmark.links) {

@@ -447,8 +447,184 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
     expect(searchBox).toHaveValue('#TypeScript #Compilers');
   });
 
-  it('supports Vim/X keyboard shortcuts (?, j/k, x, d, t, p, f, and g-chords) without hijacking typing', async () => {
+  it('supports keyboard-only tag search, Enter to select first match, Enter to create & assign, and clears search ready for next query', async () => {
     const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    await repo.commitCapturePage(
+      { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
+      [makeBookmark('1900001', { text: 'Keyboard tag workflow target' })],
+      '2026-08-01T00:00:00.000Z',
+    );
+    await repo.createTag('101', 'english', 'slate');
+    await repo.createTag('101', 'gaming', 'orange');
+    await repo.createTag('101', 'data-science', 'purple');
+
+    renderApp(repo);
+    await waitFor(() => expect(screen.getByText(/Showing 1–1 of 1 bookmarks/)).toBeInTheDocument());
+
+    await user.click(
+      screen.getByRole('button', { name: /Edit tags for bookmark by @alice_dev \(1900001\)/ }),
+    );
+    const searchInput = await screen.findByRole('searchbox', { name: 'Search tags' });
+    await waitFor(() => expect(searchInput).toHaveFocus());
+
+    // Type partial tag name and press Enter -> selects first matching tag, clears input, keeps focus
+    await user.type(searchInput, 'gam{Enter}');
+    await waitFor(() => expect(screen.getByLabelText('gaming')).toBeChecked());
+    expect(searchInput).toHaveValue('');
+    await waitFor(() => expect(searchInput).toHaveFocus());
+
+    // Type non-matching tag name and press Enter -> creates tag, selects it, clears input, keeps focus
+    await user.type(searchInput, 'rust-lang{Enter}');
+    await waitFor(() => expect(screen.getByLabelText('rust-lang')).toBeChecked());
+    expect(searchInput).toHaveValue('');
+    await waitFor(() => expect(searchInput).toHaveFocus());
+  });
+
+  it('sorts tags alphabetically in both the Filters dock and the Manage Tags modal', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    await repo.commitCapturePage(
+      { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
+      [makeBookmark('1900001', { text: 'Alphabetical tag test' })],
+      '2026-08-01T00:00:00.000Z',
+    );
+    await repo.createTag('101', 'Zebra', 'blue');
+    await repo.createTag('101', 'alpha', 'green');
+    await repo.createTag('101', 'Gaming', 'orange');
+
+    renderApp(repo);
+    await waitFor(() => expect(screen.getByText(/Showing 1–1 of 1 bookmarks/)).toBeInTheDocument());
+
+    const filterDock = screen.getByRole('complementary', { name: 'Search and filters' });
+    const filterPillTexts = Array.from(filterDock.querySelectorAll('.xbm-tag-filter-pill')).map(
+      (el) => el.textContent?.replace(/\d+$/, '').trim(),
+    );
+    expect(filterPillTexts).toEqual(['alpha', 'Gaming', 'Zebra']);
+
+    const nav = screen.getByRole('navigation', { name: 'Workspace navigation' });
+    await user.click(within(nav).getByRole('button', { name: 'Manage Tags' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Manage Tags' });
+    const modalChipTexts = Array.from(dialog.querySelectorAll('.xbm-tag-chip')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(modalChipTexts).toEqual(['alpha', 'Gaming', 'Zebra']);
+  });
+
+  it('shows an always-visible Remove bookmarks FAB when bookmarks are selected or staged', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    await repo.commitCapturePage(
+      { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
+      [
+        makeBookmark('1900001', { text: 'First removable bookmark' }),
+        makeBookmark('1900002', { text: 'Second removable bookmark' }),
+      ],
+      '2026-08-01T00:00:00.000Z',
+    );
+
+    const { container } = renderApp(repo, createMockBridge(), 'dark');
+    await waitFor(() => expect(screen.getByText(/Showing 1–2 of 2 bookmarks/)).toBeInTheDocument());
+
+    // Initially no FAB when nothing is selected or staged
+    expect(screen.queryByRole('button', { name: /Remove bookmarks \(/ })).toBeNull();
+
+    // Select a bookmark -> FAB appears immediately with count (1) and passes WCAG 2.2 AA contrast
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Select bookmark by @alice_dev (1900001)' }),
+    );
+    const fab = await screen.findByRole('button', { name: 'Remove bookmarks (1)' });
+    expect(fab).toBeInTheDocument();
+    expect(await runWcagAudit(container)).toEqual([]);
+
+    // Clicking the FAB stages selected items and opens Staged for Removal modal
+    await user.click(fab);
+    const dialog = await screen.findByRole('dialog', { name: 'Staged for Removal (1)' });
+    expect(dialog).toBeInTheDocument();
+  });
+
+  it('renders X Articles in an official-style card with cover image, Article badge, title, preview, and Privacy Mode support', async () => {
+    const user = userEvent.setup();
+    const repo = createIsolatedRepo();
+    await repo.commitCapturePage(
+      { accountId: '101', username: 'densancar', displayName: 'Deniz Sancar' },
+      [
+        makeBookmark('2135043503075835908', {
+          authorDisplayName: 'Deniz Sancar',
+          authorUsername: 'densancar',
+          text: 'https://t.co/articleOnlyLink',
+          links: [
+            {
+              expandedUrl: 'https://x.com/i/article/2135043503075835908',
+              displayUrl: 'x.com/i/article/2135...',
+            },
+          ],
+          article: {
+            articleId: '9988776655',
+            title: 'How to Build Local-First Tools in 2027 (Full Guide)',
+            previewText: 'A detailed breakdown of local-first architecture and IndexedDB design...',
+            coverImageUrl: 'https://pbs.twimg.com/media/article-cover.png',
+          },
+        }),
+      ],
+      '2026-12-24T10:00:00.000Z',
+    );
+
+    const { container } = renderApp(repo, createMockBridge(), 'dark');
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', {
+          name: 'How to Build Local-First Tools in 2027 (Full Guide)',
+        }),
+      ).toBeInTheDocument(),
+    );
+
+    // Article card displays badge, title, preview, cover image, and hides noisy bare t.co text
+    expect(screen.getByText('Article')).toBeInTheDocument();
+    expect(
+      screen.getByText(/A detailed breakdown of local-first architecture/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('https://t.co/articleOnlyLink')).toBeNull();
+    const coverImg = screen.getByRole('img', {
+      name: 'How to Build Local-First Tools in 2027 (Full Guide)',
+    });
+    expect(coverImg).toHaveAttribute('src', 'https://pbs.twimg.com/media/article-cover.png');
+    expect(coverImg).toHaveAttribute('referrerpolicy', 'no-referrer');
+
+    const articleLink = screen.getByRole('link', {
+      name: /Read X Article: How to Build Local-First Tools in 2027/,
+    });
+    expect(articleLink).toHaveAttribute(
+      'href',
+      'https://x.com/densancar/status/2135043503075835908',
+    );
+
+    expect(await runWcagAudit(container)).toEqual([]);
+
+    // Privacy Mode hides the remote article cover image until user clicks Load media
+    await user.click(screen.getByRole('switch', { name: 'Privacy Mode' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('img', {
+          name: 'How to Build Local-First Tools in 2027 (Full Guide)',
+        }),
+      ).toBeNull(),
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Load media for bookmark by @densancar (2135043503075835908)',
+      }),
+    );
+    expect(
+      screen.getByRole('img', {
+        name: 'How to Build Local-First Tools in 2027 (Full Guide)',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('supports Vim/X keyboard shortcuts (?, j/k, m, x, d, t, p, f, and g-chords) without hijacking typing', async () => {
+    const user = userEvent.setup();
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
     const repo = createIsolatedRepo();
     await repo.commitCapturePage(
       { accountId: '101', username: 'alice_dev', displayName: 'Alice Dev' },
@@ -486,16 +662,24 @@ describe('SPA Workflows: Tags, Batch Actions, Backup/Import, Staging, Infinite S
       'true',
     );
 
-    // x selects focused bookmark, d stages it for removal
-    await user.keyboard('x');
+    // m marks/selects focused bookmark, x opens it on X, d stages it for removal
+    await user.keyboard('m');
     expect(container.querySelector('[data-tweet-id="1900001"]')).toHaveAttribute(
       'data-selected',
       'true',
     );
+    await user.keyboard('x');
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://x.com/alice_dev/status/1900001',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    openSpy.mockRestore();
+
     await user.keyboard('d');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Staged (1)' })).toBeInTheDocument());
 
-    // t opens Assign tags popover for the focused bookmark
+    // t opens Assign tags popover for the focused bookmark and focuses searchbox
     await user.keyboard('t');
     expect(await screen.findByRole('searchbox', { name: 'Search tags' })).toBeInTheDocument();
     await user.keyboard('{Escape}');

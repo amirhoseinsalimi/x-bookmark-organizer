@@ -5,6 +5,7 @@ import {
   BridgeEventSchema,
   BridgeRequestSchema,
   BridgeResponseSchema,
+  buildSearchBlob,
   MAX_IMPORT_BYTES,
   mergeCapturedBookmark,
   normalizeXBookmarksPayload,
@@ -470,5 +471,131 @@ describe('JSON Backup Bounds & Deterministic Merge Planner (IF-005, FR-STO-006, 
     expect(plan.tags[0]?.tagId).toBe('local-t1');
     expect(plan.tags[0]?.colorToken).toBe('blue'); // local color preserved
     expect(plan.annotations[0]?.tagIds).toEqual(['local-t1']); // remapped & dangling stripped
+  });
+
+  it('extracts X Articles from GraphQL payloads, indexes article metadata for search, and sanitizes cover URLs on backup import', () => {
+    const rawArticlePayload = {
+      data: {
+        bookmark_timeline_v2: {
+          timeline: {
+            instructions: [
+              {
+                type: 'TimelineAddEntries',
+                entries: [
+                  {
+                    entryId: 'tweet-2135043503075835908',
+                    content: {
+                      itemContent: {
+                        tweet_results: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '2135043503075835908',
+                            core: {
+                              user_results: {
+                                result: {
+                                  rest_id: '424242',
+                                  legacy: {
+                                    name: 'Deniz Sancar',
+                                    screen_name: 'densancar',
+                                  },
+                                },
+                              },
+                            },
+                            legacy: {
+                              full_text: 'https://t.co/abc123XYZ',
+                              created_at: 'Mon Dec 21 12:00:00 +0000 2026',
+                              entities: {
+                                urls: [
+                                  {
+                                    expanded_url: 'https://x.com/i/article/2135043503075835908',
+                                    display_url: 'x.com/i/article/2135...',
+                                  },
+                                ],
+                              },
+                            },
+                            article: {
+                              article_results: {
+                                result: {
+                                  rest_id: '9988776655',
+                                  title: 'How to Build Fast Local-First Extensions (Full Guide)',
+                                  preview_text:
+                                    'A complete walkthrough of local-first architecture, IndexedDB indexing, and MV3 patterns...',
+                                  cover_media: {
+                                    media_info: {
+                                      original_img_url:
+                                        'https://pbs.twimg.com/media/article-cover.png',
+                                      original_img_width: 1600,
+                                      original_img_height: 640,
+                                    },
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const normalized = normalizeXBookmarksPayload(rawArticlePayload, {
+      accountId: '999',
+      capturedAt: '2026-12-24T10:00:00.000Z',
+    });
+
+    expect(normalized.bookmarks).toHaveLength(1);
+    const bm = normalized.bookmarks[0]!;
+    expect(bm.article).toEqual({
+      articleId: '9988776655',
+      title: 'How to Build Fast Local-First Extensions (Full Guide)',
+      previewText:
+        'A complete walkthrough of local-first architecture, IndexedDB indexing, and MV3 patterns...',
+      coverImageUrl: 'https://pbs.twimg.com/media/article-cover.png',
+      coverImageWidth: 1600,
+      coverImageHeight: 640,
+    });
+
+    const blob = buildSearchBlob(bm, []);
+    expect(blob).toContain('local-first extensions');
+    expect(blob).toContain('indexeddb indexing');
+
+    // Backup round-trip rejects non-X cover hosts cleanly while keeping title & preview
+    const backup = parseAndValidateBackupJson(
+      JSON.stringify({
+        schemaVersion: 1,
+        exportedAt: '2026-12-24T10:00:00.000Z',
+        account: {
+          accountId: '999',
+          username: 'alice',
+          displayName: 'Alice',
+          lastSyncedAt: null,
+          lastExportedAt: null,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        tags: [],
+        annotations: [],
+        bookmarks: [
+          {
+            ...bm,
+            article: {
+              ...bm.article!,
+              coverImageUrl: 'https://evil.example.com/tracker.png',
+            },
+          },
+        ],
+      }),
+    );
+    expect(backup.ok).toBe(true);
+    if (backup.ok) {
+      expect(backup.envelope.bookmarks[0]?.article?.title).toBe(bm.article?.title);
+      expect(backup.envelope.bookmarks[0]?.article?.coverImageUrl).toBeUndefined();
+    }
   });
 });

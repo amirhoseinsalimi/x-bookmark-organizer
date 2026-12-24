@@ -52,6 +52,15 @@ export interface ExternalLink {
   displayUrl: string;
 }
 
+export interface ArticlePreview {
+  articleId?: string;
+  title: string;
+  previewText?: string;
+  coverImageUrl?: string;
+  coverImageWidth?: number;
+  coverImageHeight?: number;
+}
+
 export interface QuotedTweet {
   tweetId: string;
   authorDisplayName: string;
@@ -61,6 +70,7 @@ export interface QuotedTweet {
   tweetCreatedAt: string | null;
   hasMedia: boolean;
   media?: MediaItem[];
+  article?: ArticlePreview;
   availabilityStatus: AvailabilityStatus;
 }
 
@@ -89,6 +99,7 @@ export interface BookmarkRecord {
   bookmarkOrderIndex: number;
   media: MediaItem[];
   links: ExternalLink[];
+  article?: ArticlePreview;
   quotedTweet?: QuotedTweet;
   repostContext?: RepostContext;
   availabilityStatus: AvailabilityStatus;

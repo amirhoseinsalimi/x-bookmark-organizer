@@ -33,11 +33,11 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: 'Focused Bookmark',
     hint: 'Use j / k to focus a bookmark first',
     items: [
-      { keys: ['x'], description: 'Select / deselect bookmark' },
+      { keys: ['m'], description: 'Mark / select bookmark' },
       { keys: ['t'], description: 'Assign tags' },
       { keys: ['d'], description: 'Stage / unstage for removal' },
       { keys: ['o'], description: 'Expand photo / play video' },
-      { keys: ['v'], description: 'Open on X (new tab)' },
+      { keys: ['x'], description: 'Open on X (new tab)' },
     ],
   },
   {

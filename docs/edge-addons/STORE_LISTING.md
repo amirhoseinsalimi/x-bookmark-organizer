@@ -20,8 +20,8 @@ Everything you need to publish **X Bookmark Organizer** to the [Microsoft Edge A
    release/x-bookmark-organizer-v2.1.0-edge-addons.zip
    ```
 3. **Register for the Microsoft Edge Program in Partner Center (Free):**
-   - Visit [partner.microsoft.com/dashboard/microsoftedge/overview](https://partner.microsoft.com/dashboard/microsoftedge/overview).
-   - Sign in with a Microsoft account (MSA). Registration for the **Microsoft Edge Add-ons** program is **free** (no registration fee for individual developers publishing extensions).
+   - Visit [partner.microsoft.com/dashboard/microsoftedge/public/login](https://partner.microsoft.com/dashboard/microsoftedge/public/login).
+   - Sign in with a personal Microsoft account (MSA) — or click **Sign-in options → Sign in with GitHub** — and choose **Individual account**. Registration for the **Microsoft Edge Add-ons** program is **free** (no registration fee for individual developers publishing extensions).
 
 ---
 

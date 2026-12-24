@@ -21,6 +21,7 @@ export function TagManagerModal({ opened, onClose }: TagManagerModalProps) {
 
   const newTagInputId = useId();
   const newColorSelectId = useId();
+  const createErrorId = useId();
   const newTagInputRef = useRef<HTMLInputElement | null>(null);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState<TagColorToken>('blue');
@@ -90,61 +91,68 @@ export function TagManagerModal({ opened, onClose }: TagManagerModalProps) {
             </p>
           ) : (
             <>
-              <div className="flex flex-wrap items-end gap-2.5 rounded-2xl border border-[var(--x-border)] bg-[var(--x-surface)] p-3.5">
-                <div className="min-w-[180px] flex-1">
-                  <label
-                    htmlFor={newTagInputId}
-                    className="mb-1 block text-xs font-bold text-[var(--x-secondary)]"
-                  >
-                    New tag name
-                  </label>
-                  <input
-                    id={newTagInputId}
-                    ref={newTagInputRef}
-                    type="text"
-                    placeholder="e.g. Architecture"
-                    value={newName}
-                    onChange={(e) => {
-                      setNewName(e.currentTarget.value);
-                      if (createError) setCreateError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void handleCreate();
-                      }
-                    }}
-                    className="h-9 w-full rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-3 text-sm text-[var(--x-text)] placeholder:text-[var(--x-muted)] focus:border-[var(--x-accent)] focus:outline-none"
-                  />
-                  {createError && (
-                    <p className="mt-1 mb-0 text-xs text-[var(--x-danger)]">{createError}</p>
-                  )}
+              <div className="flex flex-col gap-2 rounded-2xl border border-[var(--x-border)] bg-[var(--x-surface)] p-3.5">
+                <div className="flex flex-wrap items-end gap-2.5">
+                  <div className="min-w-[180px] flex-1">
+                    <label
+                      htmlFor={newTagInputId}
+                      className="mb-1 block text-xs font-bold text-[var(--x-secondary)]"
+                    >
+                      New tag name
+                    </label>
+                    <input
+                      id={newTagInputId}
+                      ref={newTagInputRef}
+                      type="text"
+                      placeholder="e.g. Architecture"
+                      aria-invalid={createError ? 'true' : undefined}
+                      aria-describedby={createError ? createErrorId : undefined}
+                      value={newName}
+                      onChange={(e) => {
+                        setNewName(e.currentTarget.value);
+                        if (createError) setCreateError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleCreate();
+                        }
+                      }}
+                      className="h-9 w-full rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-3 text-sm text-[var(--x-text)] placeholder:text-[var(--x-muted)] focus:border-[var(--x-accent)] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="w-36">
+                    <label
+                      htmlFor={newColorSelectId}
+                      className="mb-1 block text-xs font-bold text-[var(--x-secondary)]"
+                    >
+                      Color
+                    </label>
+                    <select
+                      id={newColorSelectId}
+                      value={newColor}
+                      onChange={(e) => setNewColor(e.currentTarget.value as TagColorToken)}
+                      className="h-9 w-full rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-2.5 text-sm text-[var(--x-text)]"
+                    >
+                      {TAG_COLOR_PALETTE.map((c) => (
+                        <option key={c.token} value={c.token}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <Button variant="primary" size="md" onClick={() => void handleCreate()}>
+                    Create tag
+                  </Button>
                 </div>
 
-                <div className="w-36">
-                  <label
-                    htmlFor={newColorSelectId}
-                    className="mb-1 block text-xs font-bold text-[var(--x-secondary)]"
-                  >
-                    Color
-                  </label>
-                  <select
-                    id={newColorSelectId}
-                    value={newColor}
-                    onChange={(e) => setNewColor(e.currentTarget.value as TagColorToken)}
-                    className="h-9 w-full rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-2.5 text-sm text-[var(--x-text)]"
-                  >
-                    {TAG_COLOR_PALETTE.map((c) => (
-                      <option key={c.token} value={c.token}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <Button variant="primary" size="md" onClick={() => void handleCreate()}>
-                  Create tag
-                </Button>
+                {createError && (
+                  <p id={createErrorId} className="m-0 text-xs text-[var(--x-danger)]">
+                    {createError}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col gap-2">
@@ -167,52 +175,59 @@ export function TagManagerModal({ opened, onClose }: TagManagerModalProps) {
                           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--x-border)] bg-[var(--x-surface)] px-3 py-2.5"
                         >
                           {isEditing ? (
-                            <div className="flex flex-1 flex-wrap items-end gap-2">
-                              <div className="min-w-[140px] flex-1">
-                                <input
-                                  type="text"
-                                  aria-label={`Rename tag ${tag.name}`}
-                                  value={editName}
-                                  onChange={(e) => {
-                                    setEditName(e.currentTarget.value);
-                                    if (editError) setEditError(null);
-                                  }}
-                                  className="h-8 w-full rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-3 text-xs text-[var(--x-text)] focus:border-[var(--x-accent)] focus:outline-none"
-                                />
-                                {editError && (
-                                  <p className="mt-1 mb-0 text-xs text-[var(--x-danger)]">
-                                    {editError}
-                                  </p>
-                                )}
+                            <div className="flex flex-1 flex-col gap-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div className="min-w-[140px] flex-1">
+                                  <input
+                                    type="text"
+                                    aria-label={`Rename tag ${tag.name}`}
+                                    aria-invalid={editError ? 'true' : undefined}
+                                    value={editName}
+                                    onChange={(e) => {
+                                      setEditName(e.currentTarget.value);
+                                      if (editError) setEditError(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        void handleSaveEdit();
+                                      }
+                                    }}
+                                    className="h-8 w-full rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-3 text-xs text-[var(--x-text)] focus:border-[var(--x-accent)] focus:outline-none"
+                                  />
+                                </div>
+                                <select
+                                  aria-label={`Recolor tag ${tag.name}`}
+                                  value={editColor}
+                                  onChange={(e) =>
+                                    setEditColor(e.currentTarget.value as TagColorToken)
+                                  }
+                                  className="h-8 rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-2 text-xs text-[var(--x-text)]"
+                                >
+                                  {TAG_COLOR_PALETTE.map((c) => (
+                                    <option key={c.token} value={c.token}>
+                                      {c.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                <Button
+                                  size="xs"
+                                  variant="primary"
+                                  onClick={() => void handleSaveEdit()}
+                                >
+                                  Save
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="secondary"
+                                  onClick={() => setEditingTag(null)}
+                                >
+                                  Cancel
+                                </Button>
                               </div>
-                              <select
-                                aria-label={`Recolor tag ${tag.name}`}
-                                value={editColor}
-                                onChange={(e) =>
-                                  setEditColor(e.currentTarget.value as TagColorToken)
-                                }
-                                className="h-8 rounded-xl border border-[var(--x-border-strong)] bg-[var(--x-input-bg)] px-2 text-xs text-[var(--x-text)]"
-                              >
-                                {TAG_COLOR_PALETTE.map((c) => (
-                                  <option key={c.token} value={c.token}>
-                                    {c.label}
-                                  </option>
-                                ))}
-                              </select>
-                              <Button
-                                size="xs"
-                                variant="primary"
-                                onClick={() => void handleSaveEdit()}
-                              >
-                                Save
-                              </Button>
-                              <Button
-                                size="xs"
-                                variant="secondary"
-                                onClick={() => setEditingTag(null)}
-                              >
-                                Cancel
-                              </Button>
+                              {editError && (
+                                <p className="m-0 text-xs text-[var(--x-danger)]">{editError}</p>
+                              )}
                             </div>
                           ) : (
                             <>

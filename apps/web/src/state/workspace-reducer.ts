@@ -160,6 +160,14 @@ export type WorkspaceAction =
   | { type: 'SET_STATUS'; message: string }
   | { type: 'SET_ALERT'; message: string | null };
 
+function sortTagsAlphabetically(tags: readonly TagEntity[]): TagEntity[] {
+  return [...tags].sort((a, b) => {
+    const cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+    if (cmp !== 0) return cmp;
+    return a.name.localeCompare(b.name);
+  });
+}
+
 export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
   switch (action.type) {
     case 'HYDRATED': {
@@ -182,7 +190,7 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         accounts: action.accounts,
         bookmarks: action.bookmarks,
         annotationsByTweetId: annMap,
-        tags: action.tags,
+        tags: sortTagsAlphabetically(action.tags),
         criteria: nextCriteria,
         page: action.resetView ? 1 : state.page,
         infiniteLoadedCount: resolveInfiniteSliceSize(action.preferences.pageSize),
@@ -328,7 +336,7 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
           : state.criteria;
       return {
         ...state,
-        tags: action.tags,
+        tags: sortTagsAlphabetically(action.tags),
         criteria: nextCriteria,
       };
     }

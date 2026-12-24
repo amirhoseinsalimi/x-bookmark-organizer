@@ -3,6 +3,7 @@ import { sanitizeAltText, sanitizeBoundedText, stripDeceptiveUnicode } from '../
 import { isValidAccountId, isValidTweetId, sanitizeExternalUrl, sanitizeXMediaUrl } from '../sanitization/urls.ts';
 import { BookmarkRecordSchema } from './entities.schema.ts';
 import type {
+  ArticlePreview,
   AvailabilityStatus,
   BookmarkRecord,
   DriftDiagnostic,
@@ -210,6 +211,49 @@ function extractLinks(tweetObj: UnknownRecord, legacy: UnknownRecord | null): Ex
   return links;
 }
 
+function extractArticle(tweetObj: UnknownRecord): ArticlePreview | undefined {
+  // Support standard X GraphQL (`article.article_results.result`), Relay (`article_results.result`), or direct `article`
+  const articleWrapper = asRecord(tweetObj['article']);
+  const articleResults =
+    asRecord(articleWrapper?.['article_results']) ?? asRecord(tweetObj['article_results']);
+  const result = asRecord(articleResults?.['result']) ?? articleWrapper;
+  if (!result) return undefined;
+
+  const rawTitle = asString(result['title']);
+  if (!rawTitle) return undefined;
+  const title = sanitizeBoundedText(rawTitle, 300).trim();
+  if (!title) return undefined;
+
+  const rawArticleId = asString(result['rest_id']);
+  const articleId = rawArticleId && isValidTweetId(rawArticleId) ? rawArticleId : undefined;
+
+  const rawPreview = asString(result['preview_text']) ?? asString(result['plain_text']) ?? '';
+  const previewText = sanitizeBoundedText(rawPreview, 1_000).trim();
+
+  const coverMedia = asRecord(result['cover_media']);
+  const mediaInfo = asRecord(coverMedia?.['media_info']);
+  const rawCoverUrl =
+    asString(mediaInfo?.['original_img_url']) ??
+    asString(mediaInfo?.['url']) ??
+    asString(coverMedia?.['media_url_https']) ??
+    '';
+  const coverImageUrl = sanitizeXMediaUrl(rawCoverUrl) ?? undefined;
+
+  const origInfo = asRecord(coverMedia?.['original_info']);
+  const rawWidth =
+    asNumber(mediaInfo?.['original_img_width']) ?? asNumber(origInfo?.['width']);
+  const rawHeight =
+    asNumber(mediaInfo?.['original_img_height']) ?? asNumber(origInfo?.['height']);
+
+  const article: ArticlePreview = { title };
+  if (articleId) article.articleId = articleId;
+  if (previewText) article.previewText = previewText;
+  if (coverImageUrl) article.coverImageUrl = coverImageUrl;
+  if (rawWidth !== null && rawWidth > 0) article.coverImageWidth = Math.round(rawWidth);
+  if (rawHeight !== null && rawHeight > 0) article.coverImageHeight = Math.round(rawHeight);
+  return article;
+}
+
 function extractQuotedTweet(tweetObj: UnknownRecord): QuotedTweet | undefined {
   // New x-web Relay uses quoted_tweet_results; legacy uses quoted_status_result
   const quotedContainer =
@@ -242,6 +286,7 @@ function extractQuotedTweet(tweetObj: UnknownRecord): QuotedTweet | undefined {
   const qtLegacy = asRecord(qtObj['legacy']);
   const qtAuthor = extractAuthor(qtObj);
   const qtMedia = extractMedia(qtObj, qtLegacy);
+  const qtArticle = extractArticle(qtObj);
 
   return {
     tweetId: qtId,
@@ -252,6 +297,7 @@ function extractQuotedTweet(tweetObj: UnknownRecord): QuotedTweet | undefined {
     tweetCreatedAt: extractTweetCreatedAt(qtObj, qtLegacy),
     hasMedia: qtMedia.length > 0,
     ...(qtMedia.length > 0 ? { media: qtMedia } : {}),
+    ...(qtArticle ? { article: qtArticle } : {}),
     availabilityStatus: 'Active',
   };
 }
@@ -522,6 +568,11 @@ export function normalizeXBookmarksPayload(
         links: extractLinks(primaryTweetObj, legacy),
         availabilityStatus: 'Active',
       };
+
+      const article = extractArticle(primaryTweetObj);
+      if (article) {
+        record.article = article;
+      }
 
       const quotedTweet = extractQuotedTweet(primaryTweetObj);
       if (quotedTweet) {
