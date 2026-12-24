@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X Bookmark Organizer",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Local-first organizer for your X bookmarks — search, filter, tag, back up, and unbookmark directly in your browser.",
   "homepage_url": "https://github.com/amirhoseinsalimi/x-bookmark-organizer",
   "icons": {

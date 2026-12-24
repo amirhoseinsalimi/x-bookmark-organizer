@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-24
+
+### Added
+- **Official-style X Articles rendering:** Extracts X Article metadata (`title`, `preview_text`, `cover_media`) on both primary and quoted bookmarks, indexes article titles and excerpts for local search, preserves articles across syncs and JSON backups, and renders X-style article preview cards with cover images, `Article` badge, and Privacy Mode support.
+- **Floating "Remove bookmarks" action button (FAB):** Always-visible bottom-right button on both mobile and desktop whenever bookmarks are selected or staged, letting you stage and open removal confirmation without scrolling back to the top.
+- **Keyboard-first Assign Tags dropdown:** Opening the card tag dropdown (`t`) auto-focuses the search bar with `↑`/`↓` navigation; pressing `Enter` on a partial query toggles the first matching tag, or creates and assigns a new tag when no match exists, then clears the search bar ready for the next tag.
+- **Firefox Add-ons & Microsoft Edge Add-ons store packaging:** Added `pnpm package:all` to build Chrome Web Store, Microsoft Edge Add-ons, and Firefox AMO (plus source archive) packages from one unified build, and added the Firefox Add-ons install link to `README.md`.
+
+### Changed
+- **Updated focused-bookmark keyboard shortcuts:** Reassigned **Mark / select bookmark** to `m` and **Open on X** to `x` (conflict-free with the Media Viewer's `m` mute toggle).
+- **Alphabetical tag sorting:** Tags are now sorted A–Z (case-insensitive, natural numeric order) across the Filters dock, Manage Tags modal, Assign tags dropdown, and Batch toolbar.
+
+### Fixed
+- Fixed clipped checkbox left borders and focus rings inside the scrollable Assign tags popover.
+- Fixed misalignment of the Color selector and action buttons in the Manage Tags modal when validation errors appear on create or edit.
+
 ## [2.1.0] - 2026-12-18
 
 ### Added
