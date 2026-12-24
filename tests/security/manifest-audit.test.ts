@@ -34,7 +34,14 @@ interface ManifestShape {
   key?: string;
   background?: { service_worker?: string; scripts?: string[]; type?: string };
   browser_specific_settings?: {
-    gecko?: { id?: string; strict_min_version?: string };
+    gecko?: {
+      id?: string;
+      strict_min_version?: string;
+      data_collection_permissions?: {
+        required?: string[];
+        optional?: string[];
+      };
+    };
     gecko_android?: { strict_min_version?: string };
   };
   permissions?: string[];
@@ -137,8 +144,11 @@ function assertFirefoxManifest(manifest: ManifestShape): void {
   expect(manifest.background?.scripts).toEqual(['background/service-worker.js']);
   expect(manifest.background?.type).toBe('module');
   expect(manifest.browser_specific_settings?.gecko?.id).toBe(FIREFOX_ADDON_ID);
-  expect(manifest.browser_specific_settings?.gecko?.strict_min_version).toBe('128.0');
-  expect(manifest.browser_specific_settings?.gecko_android?.strict_min_version).toBe('128.0');
+  expect(manifest.browser_specific_settings?.gecko?.strict_min_version).toBe('140.0');
+  expect(manifest.browser_specific_settings?.gecko?.data_collection_permissions?.required).toEqual([
+    'none',
+  ]);
+  expect(manifest.browser_specific_settings?.gecko_android?.strict_min_version).toBe('142.0');
 }
 
 describe('MV3 Manifest & Consolidated Extension Security Audit (Chrome, Edge & Firefox)', () => {
@@ -174,7 +184,7 @@ describe('MV3 Manifest & Consolidated Extension Security Audit (Chrome, Edge & F
     expect(existsSync(BUILT_EDGE_APP_HTML_PATH)).toBe(true);
   });
 
-  it('generates a valid Firefox 128+ MV3 manifest (desktop + Android) and bundles app.html in dist-firefox/ when built', () => {
+  it('generates a valid AMO-ready Firefox 140+ MV3 manifest (desktop + Android 142+) and bundles app.html in dist-firefox/ when built', () => {
     if (!existsSync(BUILT_FIREFOX_MANIFEST_PATH)) {
       return;
     }

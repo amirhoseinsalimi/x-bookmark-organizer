@@ -16,7 +16,7 @@ A self-contained, local-first browser extension for **Chrome, Firefox, and Micro
 
 ## Features
 
-- **Single Self-Contained Extension (Chrome, Firefox & Edge):** Install one extension—no Docker, no Node.js server, no localhost port, and no copy/pasting pairing tokens. Includes dedicated Manifest V3 builds for Google Chrome (and Chromium/Brave), Microsoft Edge, and Mozilla Firefox 128+ (Desktop & Android).
+- **Single Self-Contained Extension (Chrome, Firefox & Edge):** Install one extension—no Docker, no Node.js server, no localhost port, and no copy/pasting pairing tokens. Includes dedicated Manifest V3 builds for Google Chrome (and Chromium/Brave), Microsoft Edge, and Mozilla Firefox 140+ Desktop / 142+ Android.
 - **Delete Bookmarks Directly from the App:** Stage bookmarks in batches (up to 25 at a time), review them in an in-app confirmation modal, and let the extension automatically open X and remove them from your X Bookmarks—without ever deleting the original post.
 - **One-Click Auto-Sync & Slow Sync:** Click **Refetch All** or **Quick Sync** and the extension automatically opens your X Bookmarks tab, captures pages at a slow human-like pace (with a toggleable **Slow sync** setting—enabled by default—that pauses 5 seconds every 5 pages), and returns to the organizer when finished.
 - **100% Local & Private:** All bookmarks and tags live strictly in your browser's IndexedDB. The organizer page enforces `connect-src 'none'`—nothing is uploaded to external servers, with zero tracking or analytics.
@@ -30,7 +30,7 @@ A self-contained, local-first browser extension for **Chrome, Firefox, and Micro
 ## How to Install
 
 ### Prerequisites
-- **Google Chrome** (or Chromium / Brave), **Microsoft Edge**, **or Mozilla Firefox 128+** (Desktop or Android)
+- **Google Chrome** (or Chromium / Brave), **Microsoft Edge**, **or Mozilla Firefox 140+ Desktop / 142+ Android**
 - [Node.js 22+](https://nodejs.org/) and [pnpm 10+](https://pnpm.io/) (to build from source)
 
 ### 1. Clone & Build the Extension
@@ -49,7 +49,7 @@ This creates deterministic Manifest V3 extension bundles for all three browsers:
 | --- | --- | --- |
 | **Google Chrome** (Chromium / Brave) | `apps/extension/dist` | MV3 Service Worker + pinned unpacked extension ID |
 | **Microsoft Edge** | `apps/extension/dist-edge` | MV3 Service Worker (load unpacked or Edge Add-ons Store ready) |
-| **Mozilla Firefox 128+** (Desktop & Android) | `apps/extension/dist-firefox` | MV3 Event Page (`background.scripts`) + `gecko` / `gecko_android` ID |
+| **Mozilla Firefox 140+ / Android 142+** | `apps/extension/dist-firefox` | MV3 Event Page (`background.scripts`) + `gecko` / `gecko_android` ID & AMO `data_collection_permissions` |
 
 ### 2. Load the Extension
 
@@ -62,12 +62,12 @@ This creates deterministic Manifest V3 extension bundles for all three browsers:
 #### Microsoft Edge
 1. Open `edge://extensions` in Microsoft Edge.
 2. Turn on **Developer mode** (left sidebar or bottom-left toggle).
-3. Click **Load unpacked** and select the `apps/extension/dist-edge` folder (you can also zip `apps/extension/dist-edge` directly for Microsoft Edge Add-ons Store submission).
+3. Click **Load unpacked** and select the `apps/extension/dist-edge` folder (or run `pnpm package:edge` to generate the Microsoft Edge Add-ons Store `.zip` package).
 4. Pin **X Bookmark Organizer** to your toolbar for quick access.
 
-#### Mozilla Firefox (128+)
+#### Mozilla Firefox (140+ Desktop / 142+ Android)
 1. Open `about:debugging#/runtime/this-firefox` in Firefox.
-2. Click **Load Temporary Add-on…** and select `apps/extension/dist-firefox/manifest.json` (or package `apps/extension/dist-firefox` as a `.xpi` for permanent installation).
+2. Click **Load Temporary Add-on…** and select `apps/extension/dist-firefox/manifest.json` (or run `pnpm package:firefox` to build AMO-ready extension and source archives).
 3. On your first sync or removal, click **Allow** when Firefox asks for permission to access `https://x.com/*` (or enable it under `about:addons` → **X Bookmark Organizer** → **Permissions**).
 
 ### 3. Open the Organizer

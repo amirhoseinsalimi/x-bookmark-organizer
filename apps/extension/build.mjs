@@ -12,7 +12,8 @@ const webDistDir = resolve(rootDir, '../web/dist');
 const sharedEntry = resolve(rootDir, '../../packages/shared/src/index.ts');
 
 const FIREFOX_ADDON_ID = 'x-bookmark-organizer@amirhoseinsalimi.dev';
-const FIREFOX_MIN_VERSION = '128.0';
+const FIREFOX_DESKTOP_MIN_VERSION = '140.0';
+const FIREFOX_ANDROID_MIN_VERSION = '142.0';
 
 if (!existsSync(resolve(webDistDir, 'app.html'))) {
   throw new Error(
@@ -22,7 +23,7 @@ if (!existsSync(resolve(webDistDir, 'app.html'))) {
 
 /**
  * Deterministic multi-entry MV3 build for Chrome (`dist/`), Microsoft Edge (`dist-edge/`),
- * and Firefox 128+ (`dist-firefox/`):
+ * and Firefox 140+ / Android 142+ (`dist-firefox/`):
  * - Fixed output filenames (no random hashes, no timestamps).
  * - Content scripts build as self-contained IIFEs so MAIN/ISOLATED worlds never fail on relative ESM imports.
  * - Background worker/event page & popup build as self-contained ES modules.
@@ -110,17 +111,20 @@ writeFileSync(
   'utf8',
 );
 
-// Build Firefox 128+ MV3 bundle (desktop + Android) sharing the exact same deterministic assets
+// Build Firefox 140+ Desktop / 142+ Android MV3 bundle (AMO-ready with data_collection_permissions)
 cpSync(chromeDistDir, firefoxDistDir, { recursive: true });
 const firefoxManifest = {
   ...chromeManifest,
   browser_specific_settings: {
     gecko: {
       id: FIREFOX_ADDON_ID,
-      strict_min_version: FIREFOX_MIN_VERSION,
+      strict_min_version: FIREFOX_DESKTOP_MIN_VERSION,
+      data_collection_permissions: {
+        required: ['none'],
+      },
     },
     gecko_android: {
-      strict_min_version: FIREFOX_MIN_VERSION,
+      strict_min_version: FIREFOX_ANDROID_MIN_VERSION,
     },
   },
   background: {
@@ -136,5 +140,5 @@ writeFileSync(
 );
 
 console.log(
-  'Built consolidated deterministic MV3 bundles in apps/extension/dist (Chrome unpacked), apps/extension/dist-chrome-store (Chrome Web Store), apps/extension/dist-edge (Microsoft Edge), and apps/extension/dist-firefox (Firefox 128+)',
+  'Built consolidated deterministic MV3 bundles in apps/extension/dist (Chrome unpacked), apps/extension/dist-chrome-store (Chrome Web Store), apps/extension/dist-edge (Microsoft Edge), and apps/extension/dist-firefox (Firefox 140+ / Android 142+)',
 );

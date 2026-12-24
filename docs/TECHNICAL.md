@@ -8,8 +8,8 @@ For the quick-start user guide, see [README.md](../README.md).
 
 ## 1. Local-First Consolidated Extension Architecture & Security Model
 
-- **Self-Contained Manifest V3 Browser Extension (Chrome, Microsoft Edge & Firefox 128+):**
-  - The full React organizer SPA (`apps/web`) builds directly into `apps/extension/dist/app.html` (Chrome / Chromium / Brave), `apps/extension/dist-edge/app.html` (Microsoft Edge), and `apps/extension/dist-firefox/app.html` (Firefox 128+ Desktop & Android) alongside the background worker/event page, content scripts, and compact toolbar popup (`popup/popup.html`).
+- **Self-Contained Manifest V3 Browser Extension (Chrome, Microsoft Edge & Firefox 140+ / Android 142+):**
+  - The full React organizer SPA (`apps/web`) builds directly into `apps/extension/dist/app.html` (Chrome / Chromium / Brave), `apps/extension/dist-edge/app.html` (Microsoft Edge), and `apps/extension/dist-firefox/app.html` (Firefox 140+ Desktop & Android 142+) alongside the background worker/event page, content scripts, and compact toolbar popup (`popup/popup.html`).
   - No Docker container, no Node.js runtime server, no localhost port, no `externally_connectable`, and no pairing-token copy/paste are required.
   - On Chrome unpacked builds (`dist/`), a pinned RSA-2048 `"key"` in `apps/extension/manifest.json` guarantees a stable unpacked extension ID (`lmoojdjjgcampembkljnemnenejfonbe`); on Microsoft Edge (`dist-edge/`), `"key"` is omitted so the bundle works both for `edge://extensions` unpacked loading and Microsoft Edge Add-ons Store submission; on Firefox (`dist-firefox/`), `browser_specific_settings.gecko.id` (`x-bookmark-organizer@amirhoseinsalimi.dev`) pins the add-on ID so IndexedDB storage persists cleanly across reloads.
   - UI-to-background messaging stays isolated behind the `XBridgeClient` transport adapter (`apps/web/src/bridge/extension-bridge-client.ts`) using internal `browser.runtime` / `chrome.runtime` messaging with Zod schema validation on every request, response, and event, plus automatic `permissions.request` for `https://x.com/*` on Firefox MV3.
@@ -71,7 +71,7 @@ Before loading `apps/extension/dist/` into your browser, you can verify its secu
 - **X Web Bookmark Scroll Ceiling:** X's web bookmark timeline may cap how far back a single scroll pass can reach (often around ~800 entries depending on account/X behavior). If `Refetch All` finishes in the suspected 750–850 range or encounters looping cursors, the app displays a notice while preserving previously synced bookmarks.
 - **Original Bookmark Timestamp:** Because X's web payload does not reliably expose when a post was originally bookmarked across all accounts, `Bookmarked` dates are shown only when verified; otherwise cards show **Synced** (and date filters show **First synced**).
 - **X Data Archive Import:** Importing X's official zip Data Archive is not yet supported.
-- **Browser Scope:** Targets Chromium-based browsers (Google Chrome, Chromium, Brave, Edge) and Mozilla Firefox 128+ (Desktop & Android) with Manifest V3 support.
+- **Browser Scope:** Targets Chromium-based browsers (Google Chrome, Chromium, Brave, Edge) and Mozilla Firefox 140+ Desktop / 142+ Android with Manifest V3 support.
 
 ---
 
